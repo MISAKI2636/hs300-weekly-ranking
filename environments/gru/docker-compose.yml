@@ -1,0 +1,16 @@
+services:
+  app:  # 关键点 1：服务名必须改为 app
+    image: bdc2026:latest
+    container_name: test-app-1  # 关键点 2：直接喂给官方脚本它想要的名字
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    volumes:
+      - ./data:/app/data
+      - ./test/output:/app/output
+      - ./temp:/app/temp
+    command: sh /app/test.sh
