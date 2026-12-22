@@ -1,0 +1,1332 @@
+{
+  "model.py": {
+    "baseline": "ee13d41e094a6389d65984799167bae12caa82441e6339f018a56b98172ae488",
+    "result": "d05e73bcb5444162271518f2227452e27430a6a4351317aa31ab7cb471872528",
+    "edits": [
+      [
+        31,
+        32,
+        [
+          "    def forward(self, stock_features, key_padding_mask=None):\n"
+        ]
+      ],
+      [
+        34,
+        35,
+        [
+          "        attended, _ = self.cross_attention(\n",
+          "            stock_features,\n",
+          "            stock_features,\n",
+          "            stock_features,\n",
+          "            key_padding_mask=key_padding_mask,\n",
+          "        )\n"
+        ]
+      ],
+      [
+        62,
+        62,
+        [
+          "        self.stock_emb_dim = config.get('stock_emb_dim', emb_dim)\n"
+        ]
+      ],
+      [
+        79,
+        79,
+        [
+          "\n",
+          "        # 股票 ID 只走 embedding，不作为连续数值特征输入 scaler/Transformer\n",
+          "        self.stock_embedding = nn.Embedding(num_stocks, self.stock_emb_dim)\n",
+          "        self.stock_fusion = nn.Linear(config['d_model'] + self.stock_emb_dim, config['d_model'])\n"
+        ]
+      ],
+      [
+        95,
+        102,
+        [
+          "        hidden_dim = config['d_model'] // 2\n",
+          "        self.rank_head = nn.Linear(hidden_dim, 1)\n",
+          "        self.return_head = nn.Linear(hidden_dim, 1)\n",
+          "        self.top_head = nn.Linear(hidden_dim, 1)\n"
+        ]
+      ],
+      [
+        113,
+        113,
+        [
+          "            elif isinstance(module, nn.Embedding):\n",
+          "                nn.init.normal_(module.weight, mean=0.0, std=0.02)\n"
+        ]
+      ],
+      [
+        114,
+        115,
+        [
+          "    def forward(self, src, stock_indices=None, return_dict=False):\n"
+        ]
+      ],
+      [
+        133,
+        133,
+        [
+          "\n",
+          "        if stock_indices is None:\n",
+          "            stock_indices = torch.arange(num_stocks, device=src.device).unsqueeze(0).expand(batch_size, -1)\n",
+          "        else:\n",
+          "            stock_indices = stock_indices.to(src.device)\n",
+          "\n",
+          "        valid_stock_mask = stock_indices >= 0\n",
+          "        stock_lookup = stock_indices.clamp(min=0, max=self.num_stocks - 1)\n",
+          "        stock_emb = self.stock_embedding(stock_lookup)\n",
+          "        stock_emb = stock_emb * valid_stock_mask.unsqueeze(-1).to(stock_emb.dtype)\n",
+          "        stock_features = self.stock_fusion(torch.cat([stock_features, stock_emb], dim=-1))\n",
+          "        stock_features = stock_features * valid_stock_mask.unsqueeze(-1).to(stock_features.dtype)\n"
+        ]
+      ],
+      [
+        135,
+        136,
+        [
+          "        key_padding_mask = ~valid_stock_mask if stock_indices is not None else None\n",
+          "        interactive_features = self.cross_stock_attention(stock_features, key_padding_mask=key_padding_mask)  # [batch, num_stocks, d_model]\n",
+          "        interactive_features = interactive_features * valid_stock_mask.unsqueeze(-1).to(interactive_features.dtype)\n"
+        ]
+      ],
+      [
+        143,
+        150,
+        [
+          "        rank_scores = self.rank_head(ranking_features).view(batch_size, num_stocks)\n",
+          "        return_pred = self.return_head(ranking_features).view(batch_size, num_stocks)\n",
+          "        top_logits = self.top_head(ranking_features).view(batch_size, num_stocks)\n"
+        ]
+      ],
+      [
+        151,
+        151,
+        [
+          "        if return_dict:\n",
+          "            return {\n",
+          "                'rank': rank_scores,\n",
+          "                'return': return_pred,\n",
+          "                'top': top_logits,\n",
+          "            }\n",
+          "\n",
+          "        return rank_scores\n"
+        ]
+      ]
+    ]
+  },
+  "predict.py": {
+    "baseline": "edd3f5714ac94130040997a5e2ed37679fbd542291ab8e310e4fc40b6452e2c9",
+    "result": "d97f1bd0328cbc5093380bc8f7679a285435fe7675f9e0a246b20e424189d5ba",
+    "edits": [
+      [
+        1,
+        1,
+        [
+          "import json\n"
+        ]
+      ],
+      [
+        2,
+        2,
+        [
+          "from decimal import Decimal, ROUND_HALF_UP\n"
+        ]
+      ],
+      [
+        10,
+        10,
+        [
+          "from device_utils import amp_enabled, autocast_context, get_device\n",
+          "from feature_scaler import DailyCrossSectionalZScoreScaler, transform_with_saved_scaler\n"
+        ]
+      ],
+      [
+        11,
+        12,
+        [
+          "from utils import engineer_features_39, engineer_features_158plus39, add_optional_structured_features\n",
+          "\n",
+          "\n",
+          "WEIGHT_QUANT = Decimal(\"0.0000000001\")\n",
+          "\n",
+          "\n",
+          "def format_weights_sum_to_one(weights):\n",
+          "\tweights_np = np.asarray(weights, dtype=np.float64)\n",
+          "\tweights_np = np.nan_to_num(weights_np, nan=0.0, posinf=0.0, neginf=0.0).clip(min=0.0)\n",
+          "\ttotal = float(weights_np.sum())\n",
+          "\tif total <= 0:\n",
+          "\t\traise ValueError('prediction weights sum to zero before CSV formatting')\n",
+          "\tweights_np = weights_np / total\n",
+          "\n",
+          "\tformatted = []\n",
+          "\trunning = Decimal(\"0\")\n",
+          "\tfor weight in weights_np[:-1]:\n",
+          "\t\tvalue = Decimal(str(float(weight))).quantize(WEIGHT_QUANT, rounding=ROUND_HALF_UP)\n",
+          "\t\tformatted.append(value)\n",
+          "\t\trunning += value\n",
+          "\tlast = (Decimal(\"1\") - running).quantize(WEIGHT_QUANT, rounding=ROUND_HALF_UP)\n",
+          "\tif last < 0:\n",
+          "\t\traise ValueError(f'rounded prediction weights exceed 1 before the final row: {formatted}')\n",
+          "\tformatted.append(last)\n",
+          "\treturn [format(value, \".10f\") for value in formatted]\n"
+        ]
+      ],
+      [
+        50,
+        50,
+        [
+          "IDENTIFIER_FEATURES = {'instrument'}\n",
+          "\n",
+          "\n",
+          "def continuous_feature_columns(feature_columns):\n",
+          "\treturn [col for col in feature_columns if col not in IDENTIFIER_FEATURES]\n"
+        ]
+      ],
+      [
+        55,
+        56,
+        [
+          "\tfeature_columns = continuous_feature_columns(feature_cloums_map[config['feature_num']])\n"
+        ]
+      ],
+      [
+        69,
+        69,
+        [
+          "\tprocessed, optional_feature_columns = add_optional_structured_features(processed, config['data_path'])\n",
+          "\tfeature_columns = feature_columns + optional_feature_columns\n"
+        ]
+      ],
+      [
+        77,
+        79,
+        [
+          "def build_inference_sequences(data, features, sequence_length, stock_ids, latest_date, stockid2idx):\n",
+          "\tsequences, sequence_stock_ids, stock_indices = [], [], []\n"
+        ]
+      ],
+      [
+        88,
+        88,
+        [
+          "\t\t\tstock_indices.append(stockid2idx[stock_id])\n"
+        ]
+      ],
+      [
+        92,
+        93,
+        [
+          "\treturn np.asarray(sequences, dtype=np.float32), sequence_stock_ids, np.asarray(stock_indices, dtype=np.int64)\n",
+          "\n",
+          "\n",
+          "def model_artifacts_exist(model_dir):\n",
+          "\treturn os.path.exists(os.path.join(model_dir, 'best_model.pth'))\n",
+          "\n",
+          "\n",
+          "def discover_model_dirs():\n",
+          "\tconfigured_dirs = config.get('ensemble_model_dirs')\n",
+          "\tif configured_dirs:\n",
+          "\t\treturn [model_dir for model_dir in configured_dirs if model_artifacts_exist(model_dir)]\n",
+          "\n",
+          "\tcandidates = []\n",
+          "\tfor sequence_length in config.get('ensemble_sequence_lengths', []):\n",
+          "\t\tfor seed in config.get('ensemble_seeds', []):\n",
+          "\t\t\tmodel_dir = os.path.join(\n",
+          "\t\t\t\tconfig.get('output_root', './model'),\n",
+          "\t\t\t\tf\"{sequence_length}_{config['feature_num']}_seed{seed}\",\n",
+          "\t\t\t)\n",
+          "\t\t\tif model_artifacts_exist(model_dir):\n",
+          "\t\t\t\tcandidates.append(model_dir)\n",
+          "\n",
+          "\tif candidates:\n",
+          "\t\treturn candidates\n",
+          "\treturn [config['output_dir']]\n",
+          "\n",
+          "\n",
+          "def load_model_config(model_dir):\n",
+          "\tmodel_config = dict(config)\n",
+          "\tconfig_path = os.path.join(model_dir, 'config.json')\n",
+          "\tif os.path.exists(config_path):\n",
+          "\t\tlast_error = None\n",
+          "\t\tfor encoding in ('utf-8', 'utf-8-sig', 'gbk', 'cp936'):\n",
+          "\t\t\ttry:\n",
+          "\t\t\t\twith open(config_path, 'r', encoding=encoding) as f:\n",
+          "\t\t\t\t\tmodel_config.update(json.load(f))\n",
+          "\t\t\t\tbreak\n",
+          "\t\t\texcept UnicodeDecodeError as exc:\n",
+          "\t\t\t\tlast_error = exc\n",
+          "\t\telse:\n",
+          "\t\t\traise last_error\n",
+          "\tif 'inference_blend_weights' in config:\n",
+          "\t\tmodel_config['inference_blend_weights'] = config['inference_blend_weights']\n",
+          "\tmodel_config['output_dir'] = model_dir\n",
+          "\treturn model_config\n",
+          "\n",
+          "\n",
+          "def rank_percentiles(scores):\n",
+          "\treturn pd.Series(scores).rank(method='average', pct=True).to_numpy(dtype=np.float32)\n",
+          "\n",
+          "\n",
+          "def blend_model_outputs(outputs, model_config):\n",
+          "\tweights = model_config.get('inference_blend_weights', {'rank': 1.0, 'return': 0.3, 'top': 0.5})\n",
+          "\tparts = {\n",
+          "\t\t'rank': outputs['rank'],\n",
+          "\t\t'return': outputs['return'],\n",
+          "\t\t'top': outputs['top'],\n",
+          "\t}\n",
+          "\tblended = None\n",
+          "\ttotal_weight = 0.0\n",
+          "\tfor name, scores in parts.items():\n",
+          "\t\tweight = float(weights.get(name, 0.0))\n",
+          "\t\tif weight <= 0:\n",
+          "\t\t\tcontinue\n",
+          "\t\tscore_np = scores.squeeze(0).detach().float().cpu().numpy()\n",
+          "\t\tif name == 'top':\n",
+          "\t\t\tscore_np = 1.0 / (1.0 + np.exp(-np.clip(score_np, -50, 50)))\n",
+          "\t\tranked = rank_percentiles(score_np)\n",
+          "\t\tblended = ranked * weight if blended is None else blended + ranked * weight\n",
+          "\t\ttotal_weight += weight\n",
+          "\tif blended is None or total_weight <= 0:\n",
+          "\t\traise ValueError('inference_blend_weights must give positive weight to at least one model output')\n",
+          "\treturn blended / total_weight\n",
+          "\n",
+          "\n",
+          "def build_prediction_weights(top_stock_ids, final_scores):\n",
+          "\tstrategy = config.get('prediction_weight_strategy', 'softmax')\n",
+          "\ttop_k = len(top_stock_ids)\n",
+          "\tif top_k == 0:\n",
+          "\t\treturn []\n",
+          "\n",
+          "\tif strategy == 'custom':\n",
+          "\t\tweights = list(config.get('prediction_custom_weights', []))[:top_k]\n",
+          "\t\tif len(weights) < top_k:\n",
+          "\t\t\tweights.extend([0.0] * (top_k - len(weights)))\n",
+          "\t\tweights = np.asarray(weights, dtype=np.float64)\n",
+          "\telif strategy == 'softmax':\n",
+          "\t\tscores = np.asarray([final_scores[sid] for sid in top_stock_ids], dtype=np.float64)\n",
+          "\t\ttemperature = max(float(config.get('prediction_softmax_temperature', 0.05)), 1e-6)\n",
+          "\t\tlogits = (scores - scores.max()) / temperature\n",
+          "\t\tweights = np.exp(np.clip(logits, -50, 50))\n",
+          "\telif strategy == 'top_n_equal':\n",
+          "\t\tactive_k = min(int(config.get('prediction_active_k', top_k)), top_k)\n",
+          "\t\tweights = np.zeros(top_k, dtype=np.float64)\n",
+          "\t\tif active_k > 0:\n",
+          "\t\t\tweights[:active_k] = 1.0 / active_k\n",
+          "\telse:\n",
+          "\t\traise ValueError(f'unsupported prediction_weight_strategy: {strategy}')\n",
+          "\n",
+          "\tweights = np.nan_to_num(weights, nan=0.0, posinf=0.0, neginf=0.0).clip(min=0.0)\n",
+          "\ttotal = weights.sum()\n",
+          "\tif total <= 0:\n",
+          "\t\traise ValueError(f'prediction weights sum to zero for strategy: {strategy}')\n",
+          "\tweights = weights / total\n",
+          "\treturn weights.tolist()\n",
+          "\n",
+          "\n",
+          "def predict_scores_for_model(model_dir, processed_base, features, stock_ids, stockid2idx, latest_date, device):\n",
+          "\tmodel_config = load_model_config(model_dir)\n",
+          "\tprint(f\"Model dir: {model_dir}\")\n",
+          "\tprint(f\"Inference blend weights: {model_config.get('inference_blend_weights')}\")\n",
+          "\tmodel_path = os.path.join(model_dir, 'best_model.pth')\n",
+          "\tscaler_path = os.path.join(model_dir, 'scaler.pkl')\n",
+          "\tif not model_artifacts_exist(model_dir):\n",
+          "\t\traise FileNotFoundError(f'模型目录缺少 best_model.pth: {model_dir}')\n",
+          "\n",
+          "\tprocessed = processed_base.copy()\n",
+          "\tif os.path.exists(scaler_path):\n",
+          "\t\tscaler = joblib.load(scaler_path)\n",
+          "\t\tprocessed = transform_with_saved_scaler(scaler, processed, features)\n",
+          "\telse:\n",
+          "\t\tprint(f\"Scaler not found in {model_dir}; using daily cross-sectional z-score.\")\n",
+          "\t\tscaler = DailyCrossSectionalZScoreScaler()\n",
+          "\t\tprocessed = scaler.fit_transform(processed, features)\n",
+          "\n",
+          "\tsequences_np, sequence_stock_ids, stock_indices_np = build_inference_sequences(\n",
+          "\t\tprocessed,\n",
+          "\t\tfeatures,\n",
+          "\t\tmodel_config['sequence_length'],\n",
+          "\t\tstock_ids,\n",
+          "\t\tlatest_date,\n",
+          "\t\tstockid2idx,\n",
+          "\t)\n",
+          "\n",
+          "\tuse_amp = amp_enabled(model_config, device)\n",
+          "\tmodel = StockTransformer(input_dim=len(features), config=model_config, num_stocks=len(stock_ids))\n",
+          "\tmodel.load_state_dict(torch.load(model_path, map_location=device))\n",
+          "\tmodel.to(device)\n",
+          "\tmodel.eval()\n",
+          "\n",
+          "\twith torch.no_grad():\n",
+          "\t\tx = torch.from_numpy(sequences_np).unsqueeze(0).to(device, non_blocking=device.type == 'cuda')\n",
+          "\t\tstock_indices = torch.from_numpy(stock_indices_np).unsqueeze(0).to(device, non_blocking=device.type == 'cuda')\n",
+          "\t\twith autocast_context(device, use_amp):\n",
+          "\t\t\toutputs = model(x, stock_indices, return_dict=True)\n",
+          "\t\t\tscores = blend_model_outputs(outputs, model_config)\n",
+          "\n",
+          "\treturn sequence_stock_ids, scores\n"
+        ]
+      ],
+      [
+        97,
+        99,
+        []
+      ],
+      [
+        100,
+        105,
+        [
+          "\tmodel_dirs = discover_model_dirs()\n",
+          "\tif not model_dirs:\n",
+          "\t\traise FileNotFoundError('未找到可用模型目录')\n"
+        ]
+      ],
+      [
+        117,
+        119,
+        [
+          "\tdevice = get_device(config, context='prediction')\n",
+          "\tscore_accumulator = {}\n",
+          "\tmodel_stock_counts = []\n",
+          "\tfor model_dir in model_dirs:\n",
+          "\t\tsequence_stock_ids, scores = predict_scores_for_model(\n",
+          "\t\t\tmodel_dir,\n",
+          "\t\t\tprocessed,\n",
+          "\t\t\tfeatures,\n",
+          "\t\t\tstock_ids,\n",
+          "\t\t\tstockid2idx,\n",
+          "\t\t\tlatest_date,\n",
+          "\t\t\tdevice,\n",
+          "\t\t)\n",
+          "\t\tmodel_stock_counts.append(len(sequence_stock_ids))\n",
+          "\t\tfor stock_id, rank_score in zip(sequence_stock_ids, rank_percentiles(scores)):\n",
+          "\t\t\tscore_accumulator.setdefault(stock_id, []).append(float(rank_score))\n"
+        ]
+      ],
+      [
+        120,
+        128,
+        [
+          "\tfinal_scores = {\n",
+          "\t\tstock_id: float(np.mean(rank_scores))\n",
+          "\t\tfor stock_id, rank_scores in score_accumulator.items()\n",
+          "\t}\n",
+          "\tranked_stock_ids = [\n",
+          "\t\tstock_id for stock_id, _ in sorted(final_scores.items(), key=lambda item: item[1], reverse=True)\n",
+          "\t]\n"
+        ]
+      ],
+      [
+        129,
+        152,
+        [
+          "\ttop_k = int(config.get('prediction_top_k', 5))\n",
+          "\tif len(ranked_stock_ids) < top_k:\n",
+          "\t\traise ValueError(f'可预测股票不足{top_k}只，当前仅有 {len(ranked_stock_ids)} 只')\n",
+          "\ttop5 = ranked_stock_ids[:top_k]\n",
+          "\tweights = build_prediction_weights(top5, final_scores)\n"
+        ]
+      ],
+      [
+        154,
+        155,
+        [
+          "\t\t'weight': weights,\n"
+        ]
+      ],
+      [
+        156,
+        156,
+        [
+          "\toutput_df = output_df[output_df['weight'] > 1e-12].reset_index(drop=True)\n",
+          "\tif output_df.empty:\n",
+          "\t\traise ValueError('输出权重全为0，请检查 prediction_weight_strategy 配置')\n",
+          "\toutput_df['weight'] = format_weights_sum_to_one(output_df['weight'])\n",
+          "\tos.makedirs(os.path.dirname(output_path), exist_ok=True)\n"
+        ]
+      ],
+      [
+        159,
+        160,
+        [
+          "\tprint(f'参与模型数: {len(model_dirs)}')\n",
+          "\tprint(f'单模型参与排序股票数: {model_stock_counts}')\n",
+          "\tprint(f'最终参与排序股票数: {len(ranked_stock_ids)}')\n",
+          "\tprint(f\"输出权重策略: {config.get('prediction_weight_strategy', 'softmax')}, weights={output_df['weight'].tolist()}\")\n"
+        ]
+      ]
+    ]
+  },
+  "utils.py": {
+    "baseline": "c0b2560a977b4e2244c233dad4025f61f67c5dec2209cdd6e2be894f5b664aa9",
+    "result": "28942b0bff68c030a0331dc03c22e8336351b79e4de2c25c9c6bd26986b10944",
+    "edits": [
+      [
+        5,
+        5,
+        [
+          "\n",
+          "\n",
+          "def _first_existing_column(df, candidates):\n",
+          "    for col in candidates:\n",
+          "        if col in df.columns:\n",
+          "            return col\n",
+          "    return None\n",
+          "\n",
+          "\n",
+          "def _normalize_stock_code(series):\n",
+          "    extracted = series.astype(str).str.extract(r'(\\d{6})')[0]\n",
+          "    return extracted.fillna(series.astype(str)).astype(str).str.zfill(6)\n",
+          "\n",
+          "\n",
+          "def _parse_trade_date(series):\n",
+          "    text = series.astype(str).str.replace(r'\\.0$', '', regex=True)\n",
+          "    parsed = pd.to_datetime(text, format='%Y%m%d', errors='coerce')\n",
+          "    return parsed.fillna(pd.to_datetime(text, errors='coerce'))\n",
+          "\n",
+          "\n",
+          "def _load_optional_csv(data_path, file_names):\n",
+          "    for file_name in file_names:\n",
+          "        path = os.path.join(data_path, file_name)\n",
+          "        if os.path.exists(path):\n",
+          "            return pd.read_csv(path)\n",
+          "    return None\n",
+          "\n",
+          "\n",
+          "def _prepare_lagged_stock_features(df, prefix):\n",
+          "    code_col = _first_existing_column(df, ['股票代码', 'stock_id', 'ts_code', 'code'])\n",
+          "    date_col = _first_existing_column(df, ['日期', 'trade_date', 'datetime', 'date'])\n",
+          "    if code_col is None or date_col is None:\n",
+          "        return pd.DataFrame(), []\n",
+          "\n",
+          "    out = df.copy()\n",
+          "    out['股票代码'] = _normalize_stock_code(out[code_col])\n",
+          "    out['日期'] = _parse_trade_date(out[date_col])\n",
+          "    out = out.dropna(subset=['股票代码', '日期'])\n",
+          "\n",
+          "    skip_cols = {code_col, date_col, '股票代码', '日期', 'ts_code', 'trade_date', 'datetime', 'date'}\n",
+          "    numeric_cols = []\n",
+          "    for col in out.columns:\n",
+          "        if col in skip_cols:\n",
+          "            continue\n",
+          "        values = pd.to_numeric(out[col], errors='coerce')\n",
+          "        if values.notna().any():\n",
+          "            out[col] = values\n",
+          "            numeric_cols.append(col)\n",
+          "\n",
+          "    if not numeric_cols:\n",
+          "        return pd.DataFrame(), []\n",
+          "\n",
+          "    feature_cols = [f'{prefix}_{col}' for col in numeric_cols]\n",
+          "    out = out[['股票代码', '日期'] + numeric_cols].rename(columns=dict(zip(numeric_cols, feature_cols)))\n",
+          "    out = out.sort_values(['股票代码', '日期']).drop_duplicates(['股票代码', '日期'], keep='last')\n",
+          "    out[feature_cols] = out.groupby('股票代码', sort=False)[feature_cols].shift(1)\n",
+          "    return out, feature_cols\n",
+          "\n",
+          "\n",
+          "def _safe_index_name(value):\n",
+          "    return ''.join(ch if ch.isalnum() else '_' for ch in str(value)).strip('_')\n",
+          "\n",
+          "\n",
+          "def _prepare_lagged_index_features(df):\n",
+          "    code_col = _first_existing_column(df, ['ts_code', 'index_code', 'code', '指数代码'])\n",
+          "    date_col = _first_existing_column(df, ['trade_date', '日期', 'datetime', 'date'])\n",
+          "    close_col = _first_existing_column(df, ['close', '收盘'])\n",
+          "    if code_col is None or date_col is None or close_col is None:\n",
+          "        return pd.DataFrame(), []\n",
+          "\n",
+          "    out = df.copy()\n",
+          "    out['index_code'] = out[code_col].astype(str)\n",
+          "    out['日期'] = _parse_trade_date(out[date_col])\n",
+          "    out['close'] = pd.to_numeric(out[close_col], errors='coerce')\n",
+          "    out = out.dropna(subset=['index_code', '日期', 'close'])\n",
+          "\n",
+          "    frames = []\n",
+          "    all_feature_cols = []\n",
+          "    for index_code, group in out.groupby('index_code', sort=False):\n",
+          "        group = group.sort_values('日期').drop_duplicates('日期', keep='last').copy()\n",
+          "        safe_name = _safe_index_name(index_code)\n",
+          "        ret_1 = group['close'].pct_change(1)\n",
+          "        feature_cols = [\n",
+          "            f'idx_{safe_name}_ret_1',\n",
+          "            f'idx_{safe_name}_ret_5',\n",
+          "            f'idx_{safe_name}_ret_20',\n",
+          "            f'idx_{safe_name}_vol_20',\n",
+          "        ]\n",
+          "        group[feature_cols[0]] = ret_1\n",
+          "        group[feature_cols[1]] = group['close'].pct_change(5)\n",
+          "        group[feature_cols[2]] = group['close'].pct_change(20)\n",
+          "        group[feature_cols[3]] = ret_1.rolling(20).std()\n",
+          "        group[feature_cols] = group[feature_cols].shift(1)\n",
+          "        frames.append(group[['日期'] + feature_cols])\n",
+          "        all_feature_cols.extend(feature_cols)\n",
+          "\n",
+          "    if not frames:\n",
+          "        return pd.DataFrame(), []\n",
+          "\n",
+          "    merged = frames[0]\n",
+          "    for frame in frames[1:]:\n",
+          "        merged = merged.merge(frame, on='日期', how='outer')\n",
+          "    return merged.sort_values('日期'), all_feature_cols\n",
+          "\n",
+          "\n",
+          "def add_optional_structured_features(df, data_path):\n",
+          "    \"\"\"Merge strictly lagged local Tushare-style structured features when CSVs exist.\"\"\"\n",
+          "    result = df.copy()\n",
+          "    if '日期' in result.columns:\n",
+          "        result['日期'] = pd.to_datetime(result['日期'], errors='coerce')\n",
+          "    optional_feature_cols = []\n",
+          "\n",
+          "    stock_sources = [\n",
+          "        (['tushare_daily_basic.csv', 'daily_basic.csv'], 'ts_basic'),\n",
+          "        (['tushare_moneyflow.csv', 'moneyflow.csv'], 'ts_flow'),\n",
+          "    ]\n",
+          "    for file_names, prefix in stock_sources:\n",
+          "        source = _load_optional_csv(data_path, file_names)\n",
+          "        if source is None:\n",
+          "            continue\n",
+          "        features, feature_cols = _prepare_lagged_stock_features(source, prefix)\n",
+          "        if features.empty:\n",
+          "            continue\n",
+          "        result = result.merge(features, on=['股票代码', '日期'], how='left')\n",
+          "        optional_feature_cols.extend(feature_cols)\n",
+          "\n",
+          "    index_source = _load_optional_csv(data_path, ['tushare_index_daily.csv', 'index_daily.csv'])\n",
+          "    if index_source is not None:\n",
+          "        index_features, feature_cols = _prepare_lagged_index_features(index_source)\n",
+          "        if not index_features.empty:\n",
+          "            result = result.merge(index_features, on='日期', how='left')\n",
+          "            optional_feature_cols.extend(feature_cols)\n",
+          "\n",
+          "    optional_feature_cols = list(dict.fromkeys(optional_feature_cols))\n",
+          "    if optional_feature_cols:\n",
+          "        result[optional_feature_cols] = result[optional_feature_cols].replace([np.inf, -np.inf], np.nan).fillna(0.0)\n",
+          "        print(f\"Added optional structured features: {len(optional_feature_cols)}\")\n",
+          "\n",
+          "    return result, optional_feature_cols\n"
+        ]
+      ],
+      [
+        206,
+        209,
+        [
+          "        #time_period_series = pd.Series(range(w), index=close.index[:w])\n",
+          "        #rolling_corr = close.rolling(w).corr(time_period_series)\n",
+          "        #rsquare = rolling_corr**2\n",
+          "        #features.append(rsquare)\n",
+          "        #feature_names.append(f'RSQR{w}')\n",
+          "        def rolling_rsqr(arr):\n",
+          "            # 使用 numpy 数组绕开 Pandas 的 index 强制对齐问题\n",
+          "            x = np.arange(len(arr), dtype=float)\n",
+          "            y = np.asarray(arr, dtype=float)\n",
+          "            if np.std(y) < 1e-12:\n",
+          "                return 0.0\n",
+          "            corr = np.corrcoef(x, y)[0, 1]\n",
+          "            return corr * corr if np.isfinite(corr) else 0.0\n",
+          "        rsquare = close.rolling(w).apply(rolling_rsqr, raw=True)\n"
+        ]
+      ],
+      [
+        547,
+        547,
+        [
+          "    # The label is built from the 5th future trading row, so do not enforce\n",
+          "    # natural-day continuity or require another 5 post-label rows here.\n"
+        ]
+      ],
+      [
+        566,
+        567,
+        []
+      ],
+      [
+        570,
+        571,
+        []
+      ],
+      [
+        573,
+        583,
+        []
+      ],
+      [
+        638,
+        639,
+        [
+          "    return sequences, targets, relevance_scores, stock_indices\n"
+        ]
+      ]
+    ]
+  },
+  "train.py": {
+    "baseline": "668f3899fd1f5742988cfa6e99f40a0f767c2afcb265f16fa160d6bd94ca1718",
+    "result": "d72fdf63fb0ad556eb98bd9fd7790ee360b7d420e9008717a5008303f9aeb565",
+    "edits": [
+      [
+        6,
+        7,
+        []
+      ],
+      [
+        10,
+        10,
+        [
+          "from device_utils import amp_enabled, autocast_context, get_device, make_grad_scaler\n",
+          "from feature_scaler import DailyCrossSectionalZScoreScaler\n"
+        ]
+      ],
+      [
+        11,
+        12,
+        [
+          "from utils import engineer_features_39, engineer_features_158plus39, add_optional_structured_features\n"
+        ]
+      ],
+      [
+        18,
+        18,
+        [
+          "import argparse\n"
+        ]
+      ],
+      [
+        22,
+        24,
+        [
+          "    if torch.cuda.is_available():\n",
+          "        torch.cuda.manual_seed(seed)\n",
+          "        torch.cuda.manual_seed_all(seed)\n"
+        ]
+      ],
+      [
+        37,
+        37,
+        [
+          "IDENTIFIER_FEATURES = {'instrument'}\n",
+          "\n",
+          "\n",
+          "def continuous_feature_columns(feature_columns):\n",
+          "    return [col for col in feature_columns if col not in IDENTIFIER_FEATURES]\n"
+        ]
+      ],
+      [
+        46,
+        47,
+        [
+          "        processed = processed.loc[processed['open_t1'] > 1e-4].copy()\n"
+        ]
+      ],
+      [
+        49,
+        50,
+        [
+          "    processed = processed.dropna(subset=['label']).copy()\n"
+        ]
+      ],
+      [
+        51,
+        53,
+        [
+          "    return processed.drop(columns=['open_t1', 'open_t5'])\n"
+        ]
+      ],
+      [
+        59,
+        60,
+        [
+          "    feature_columns = continuous_feature_columns(feature_cloums_map[config['feature_num']])\n"
+        ]
+      ],
+      [
+        75,
+        75,
+        [
+          "    processed, optional_feature_columns = add_optional_structured_features(processed, config['data_path'])\n",
+          "    feature_columns = feature_columns + optional_feature_columns\n"
+        ]
+      ],
+      [
+        114,
+        115,
+        [
+          "        \n",
+          "        # 1. 使用 Min-Max 缩放将 y_true (排名绝对数值) 严格限制在 [0, 1] 之间\n",
+          "        y_true_min = y_true.min(dim=1, keepdim=True)[0]\n",
+          "        y_true_max = y_true.max(dim=1, keepdim=True)[0]\n",
+          "        y_true_normalized = (y_true - y_true_min) / (y_true_max - y_true_min + 1e-5)\n",
+          "        \n",
+          "        # 2. 修正点：将归一化后的 y_true_normalized 传给 Softmax\n",
+          "        target_probs = F.softmax(y_true_normalized / self.temperature, dim=1)\n"
+        ]
+      ],
+      [
+        116,
+        117,
+        [
+          "        # 加权 Cross Entropy\n"
+        ]
+      ],
+      [
+        172,
+        172,
+        [
+          "\n",
+          "def compute_return_clip_bounds(targets, lower_q=0.005, upper_q=0.995):\n",
+          "    if not targets:\n",
+          "        return -1.0, 1.0\n",
+          "    flat_targets = np.concatenate([np.asarray(x, dtype=np.float32).reshape(-1) for x in targets])\n",
+          "    flat_targets = flat_targets[np.isfinite(flat_targets)]\n",
+          "    if flat_targets.size == 0:\n",
+          "        return -1.0, 1.0\n",
+          "    return (\n",
+          "        float(np.quantile(flat_targets, lower_q)),\n",
+          "        float(np.quantile(flat_targets, upper_q)),\n",
+          "    )\n",
+          "\n",
+          "\n",
+          "class MultiTaskTopKLoss(nn.Module):\n",
+          "    def __init__(\n",
+          "        self,\n",
+          "        rank_loss_fn,\n",
+          "        return_clip,\n",
+          "        return_weight=0.3,\n",
+          "        top_weight=0.5,\n",
+          "        top_k=10,\n",
+          "    ):\n",
+          "        super(MultiTaskTopKLoss, self).__init__()\n",
+          "        self.rank_loss_fn = rank_loss_fn\n",
+          "        self.return_clip = return_clip\n",
+          "        self.return_weight = return_weight\n",
+          "        self.top_weight = top_weight\n",
+          "        self.top_k = top_k\n",
+          "\n",
+          "    def forward(self, rank_pred, relevance, return_pred, return_target, top_logit):\n",
+          "        rank_loss = self.rank_loss_fn(rank_pred, relevance)\n",
+          "\n",
+          "        return_pred = return_pred.reshape(-1)\n",
+          "        return_target = return_target.reshape(-1)\n",
+          "        top_logit = top_logit.reshape(-1)\n",
+          "\n",
+          "        clipped_return = return_target.clamp(min=self.return_clip[0], max=self.return_clip[1])\n",
+          "        return_loss = F.smooth_l1_loss(return_pred, clipped_return)\n",
+          "\n",
+          "        top_count = min(self.top_k, return_target.numel())\n",
+          "        top_label = torch.zeros_like(return_target)\n",
+          "        if top_count > 0:\n",
+          "            _, top_indices = torch.topk(return_target, top_count)\n",
+          "            top_label[top_indices] = 1.0\n",
+          "        top_loss = F.binary_cross_entropy_with_logits(top_logit, top_label)\n",
+          "\n",
+          "        total_loss = rank_loss + self.return_weight * return_loss + self.top_weight * top_loss\n",
+          "        return total_loss, {\n",
+          "            'rank_loss': rank_loss.detach(),\n",
+          "            'return_loss': return_loss.detach(),\n",
+          "            'top_loss': top_loss.detach(),\n",
+          "        }\n",
+          "\n"
+        ]
+      ],
+      [
+        226,
+        226,
+        [
+          "    metrics['submission_score'] = metrics['pred_return_sum'] / k\n"
+        ]
+      ],
+      [
+        281,
+        282,
+        [
+          "            stock_pad = torch.full((pad_size,), -1, dtype=torch.long)\n"
+        ]
+      ],
+      [
+        306,
+        306,
+        [
+          "\n",
+          "def resolve_dataloader_num_workers() -> int:\n",
+          "    requested = int(config.get('num_workers', 0))\n",
+          "    if requested <= 0:\n",
+          "        return 0\n",
+          "    if os.name == 'nt' and not config.get('allow_windows_dataloader_workers', False):\n",
+          "        print(\n",
+          "            \"Windows DataLoader multiprocessing is disabled: \"\n",
+          "            f\"requested num_workers={requested}, using num_workers=0. \"\n",
+          "            \"This avoids pickling large 2020-2026 ranking datasets into worker processes.\"\n",
+          "        )\n",
+          "        return 0\n",
+          "    return requested\n",
+          "\n",
+          "\n",
+          "def make_model_output_dir(sequence_length, seed=None):\n",
+          "    name = f\"{sequence_length}_{config['feature_num']}\"\n",
+          "    if seed is not None:\n",
+          "        name = f\"{name}_seed{seed}\"\n",
+          "    return os.path.join(config.get('output_root', './model'), name)\n",
+          "\n",
+          "\n",
+          "def configure_training_run(sequence_length=None, seed=None, ensemble_member=False):\n",
+          "    if sequence_length is not None:\n",
+          "        config['sequence_length'] = sequence_length\n",
+          "    if seed is None and not ensemble_member:\n",
+          "        seed = config.get('train_seed', config.get('seed', 42))\n",
+          "    if seed is not None:\n",
+          "        config['seed'] = seed\n",
+          "    if ensemble_member or sequence_length is not None:\n",
+          "        config['output_dir'] = make_model_output_dir(config['sequence_length'], seed if ensemble_member else None)\n",
+          "\n"
+        ]
+      ],
+      [
+        307,
+        308,
+        [
+          "def train_ranking_model(model, dataloader, criterion, optimizer, device, epoch, writer, scaler=None, use_amp=False):\n"
+        ]
+      ],
+      [
+        312,
+        312,
+        [
+          "    non_blocking = device.type == 'cuda'\n"
+        ]
+      ],
+      [
+        314,
+        318,
+        [
+          "        sequences = batch['sequences'].to(device, non_blocking=non_blocking)    # [batch, max_stocks, seq_len, features]\n",
+          "        targets = batch['targets'].to(device, non_blocking=non_blocking)        # [batch, max_stocks] 真实涨跌幅\n",
+          "        relevance = batch['relevance'].to(device, non_blocking=non_blocking)    # [batch, max_stocks] 预处理的相关性得分\n",
+          "        stock_indices = batch['stock_indices'].to(device, non_blocking=non_blocking)\n",
+          "        masks = batch['masks'].to(device, non_blocking=non_blocking)            # [batch, max_stocks] 有效位置mask\n"
+        ]
+      ],
+      [
+        319,
+        320,
+        [
+          "        optimizer.zero_grad(set_to_none=True)\n"
+        ]
+      ],
+      [
+        321,
+        323,
+        [
+          "        with autocast_context(device, use_amp):\n",
+          "            # 模型预测\n",
+          "            outputs = model(sequences, stock_indices, return_dict=True)\n",
+          "            rank_outputs = outputs['rank']\n",
+          "            return_outputs = outputs['return']\n",
+          "            top_outputs = outputs['top']\n",
+          "            \n",
+          "            # 应用mask，只考虑有效股票\n",
+          "            masked_outputs = rank_outputs * masks + (1 - masks) * (-1e9)  # 无效位置设为很小的值\n",
+          "            masked_targets = targets * masks\n",
+          "            masked_relevance = relevance.float() * masks  # 使用预处理好的相关性得分\n",
+          "            \n",
+          "            # 计算损失（只对有效股票计算）\n",
+          "            batch_loss = None\n",
+          "            batch_components = {}\n",
+          "            batch_component_count = 0\n",
+          "            batch_size = sequences.size(0)\n",
+          "            \n",
+          "            for i in range(batch_size):\n",
+          "                mask = masks[i]\n",
+          "                valid_indices = mask.nonzero().squeeze()\n",
+          "                \n",
+          "                if valid_indices.numel() == 0:\n",
+          "                    continue\n",
+          "                    \n",
+          "                if valid_indices.dim() == 0:\n",
+          "                    valid_indices = valid_indices.unsqueeze(0)\n",
+          "                \n",
+          "                # 获取有效股票的预测值和预处理好的相关性得分\n",
+          "                valid_pred = masked_outputs[i][valid_indices]\n",
+          "                valid_relevance = masked_relevance[i][valid_indices]\n",
+          "                valid_return_pred = return_outputs[i][valid_indices]\n",
+          "                valid_return_target = targets[i][valid_indices]\n",
+          "                valid_top_logit = top_outputs[i][valid_indices]\n",
+          "                \n",
+          "                if len(valid_pred) > 1:\n",
+          "                    # 直接使用预处理好的相关性得分，无需重新计算\n",
+          "                    loss, components = criterion(\n",
+          "                        valid_pred.unsqueeze(0),\n",
+          "                        valid_relevance.unsqueeze(0),\n",
+          "                        valid_return_pred,\n",
+          "                        valid_return_target,\n",
+          "                        valid_top_logit,\n",
+          "                    )\n",
+          "                    batch_loss = batch_loss + loss if isinstance(batch_loss, torch.Tensor) else loss\n",
+          "                    for name, value in components.items():\n",
+          "                        batch_components[name] = batch_components.get(name, 0.0) + value.item()\n",
+          "                    batch_component_count += 1\n"
+        ]
+      ],
+      [
+        324,
+        360,
+        [
+          "        #if batch_loss is not None:\n",
+          "        #    batch_loss = batch_loss / batch_size\n",
+          "        if batch_loss is not None and batch_component_count > 0:\n",
+          "            # 采用实际有效天数进行均值化，防止无效交易日拉低梯度\n",
+          "            batch_loss = batch_loss / batch_component_count\n",
+          "            if scaler is not None and scaler.is_enabled():\n",
+          "                scaler.scale(batch_loss).backward()\n",
+          "                if config.get('use_grad_clip', True):\n",
+          "                    scaler.unscale_(optimizer)\n",
+          "                    grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), config['max_grad_norm'])\n",
+          "                    if writer:\n",
+          "                        writer.add_scalar('train/grad_norm', grad_norm, global_step=epoch*len(dataloader)+local_step)\n",
+          "                scaler.step(optimizer)\n",
+          "                scaler.update()\n",
+          "            else:\n",
+          "                batch_loss.backward()\n",
+          "                if config.get('use_grad_clip', True):\n",
+          "                    grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), config['max_grad_norm'])\n",
+          "                    if writer:\n",
+          "                        writer.add_scalar('train/grad_norm', grad_norm, global_step=epoch*len(dataloader)+local_step)\n",
+          "                optimizer.step()\n"
+        ]
+      ],
+      [
+        374,
+        374,
+        [
+          "                if batch_component_count > 0:\n",
+          "                    for name, value in batch_components.items():\n",
+          "                        writer.add_scalar(\n",
+          "                            f'train/{name}',\n",
+          "                            value / batch_component_count,\n",
+          "                            global_step=epoch*len(dataloader)+local_step,\n",
+          "                        )\n"
+        ]
+      ],
+      [
+        384,
+        385,
+        [
+          "def evaluate_ranking_model(model, dataloader, criterion, device, writer, epoch, use_amp=False):\n"
+        ]
+      ],
+      [
+        389,
+        389,
+        [
+          "    non_blocking = device.type == 'cuda'\n"
+        ]
+      ],
+      [
+        392,
+        395,
+        [
+          "            sequences = batch['sequences'].to(device, non_blocking=non_blocking)\n",
+          "            targets = batch['targets'].to(device, non_blocking=non_blocking)\n",
+          "            relevance = batch['relevance'].to(device, non_blocking=non_blocking)\n",
+          "            stock_indices = batch['stock_indices'].to(device, non_blocking=non_blocking)\n",
+          "            masks = batch['masks'].to(device, non_blocking=non_blocking)\n"
+        ]
+      ],
+      [
+        396,
+        410,
+        [
+          "            with autocast_context(device, use_amp):\n",
+          "                # 模型预测\n",
+          "                outputs = model(sequences, stock_indices, return_dict=True)\n",
+          "                rank_outputs = outputs['rank']\n",
+          "                return_outputs = outputs['return']\n",
+          "                top_outputs = outputs['top']\n"
+        ]
+      ],
+      [
+        411,
+        413,
+        [
+          "                # 应用mask\n",
+          "                masked_outputs = rank_outputs * masks + (1 - masks) * (-1e9)\n",
+          "                masked_targets = targets * masks\n",
+          "                masked_relevance = relevance.float() * masks\n",
+          "                \n",
+          "                # 计算损失\n",
+          "                batch_loss = None\n",
+          "                batch_size = sequences.size(0)\n",
+          "                \n",
+          "                for i in range(batch_size):\n",
+          "                    mask = masks[i]\n",
+          "                    valid_indices = mask.nonzero().squeeze()\n"
+        ]
+      ],
+      [
+        414,
+        425,
+        [
+          "                    if valid_indices.numel() == 0:\n",
+          "                        continue\n",
+          "                        \n",
+          "                    if valid_indices.dim() == 0:\n",
+          "                        valid_indices = valid_indices.unsqueeze(0)\n"
+        ]
+      ],
+      [
+        426,
+        428,
+        [
+          "                    valid_pred = masked_outputs[i][valid_indices]\n",
+          "                    valid_true = targets[i][valid_indices]\n",
+          "                    valid_relevance = masked_relevance[i][valid_indices]\n",
+          "                    valid_return_pred = return_outputs[i][valid_indices]\n",
+          "                    valid_top_logit = top_outputs[i][valid_indices]\n",
+          "                    \n",
+          "                    if len(valid_pred) > 1:\n",
+          "                        loss, _ = criterion(\n",
+          "                            valid_pred.unsqueeze(0),\n",
+          "                            valid_relevance.unsqueeze(0),\n",
+          "                            valid_return_pred,\n",
+          "                            valid_true,\n",
+          "                            valid_top_logit,\n",
+          "                        )\n",
+          "                        batch_loss = batch_loss + loss if batch_loss is not None else loss\n"
+        ]
+      ],
+      [
+        487,
+        487,
+        [
+          "    stock_indices = torch.LongTensor(day_stock_indices).unsqueeze(0).to(device)\n"
+        ]
+      ],
+      [
+        490,
+        491,
+        [
+          "        outputs = model(sequences, stock_indices)  # [1, num_stocks]\n"
+        ]
+      ],
+      [
+        549,
+        550,
+        [
+          "def main(sequence_length=None, seed=None, ensemble_member=False):\n",
+          "    if config.get('model', 'transformer') != 'transformer':\n",
+          "        raise ValueError(\"train.py supports config['model'] = 'transformer' only\")\n",
+          "    configure_training_run(sequence_length=sequence_length, seed=seed, ensemble_member=ensemble_member)\n",
+          "    device = get_device(config, context='training')\n"
+        ]
+      ],
+      [
+        553,
+        553,
+        [
+          "    config['feature_scaler'] = 'daily_cross_sectional_zscore'\n",
+          "    config['feature_scaler_date_col'] = '日期'\n"
+        ]
+      ],
+      [
+        555,
+        556,
+        [
+          "    with open(os.path.join(output_dir, 'config.json'), 'w', encoding='utf-8') as f:\n"
+        ]
+      ],
+      [
+        559,
+        565,
+        [
+          "    use_amp = amp_enabled(config, device)\n",
+          "    grad_scaler = make_grad_scaler(use_amp)\n",
+          "    print(f\"AMP enabled: {use_amp}\")\n"
+        ]
+      ],
+      [
+        581,
+        582,
+        [
+          "    #sklearn 的 StandardScaler 全局缩放逻辑，直接替换为下方基于 '日期' 分组的单日横截面标准差缩放代码。\n",
+          "    #scaler = StandardScaler()\n"
+        ]
+      ],
+      [
+        583,
+        588,
+        [
+          "    #train_data[features] = train_data[features].replace([np.inf, -np.inf], np.nan)\n",
+          "    #val_data[features] = val_data[features].replace([np.inf, -np.inf], np.nan)\n",
+          "    ## 丢弃nan数据\n",
+          "    #train_data = train_data.dropna(subset=features)\n",
+          "    #val_data = val_data.dropna(subset=features)\n"
+        ]
+      ],
+      [
+        589,
+        592,
+        [
+          "    #train_data[features] = scaler.fit_transform(train_data[features])\n",
+          "    #val_data[features] = scaler.transform(val_data[features])\n",
+          "    #joblib.dump(scaler, os.path.join(output_dir, 'scaler.pkl'))\n"
+        ]
+      ],
+      [
+        593,
+        593,
+        [
+          "    train_data[features] = train_data[features].replace([np.inf, -np.inf], np.nan).fillna(0.0)\n",
+          "    val_data[features] = val_data[features].replace([np.inf, -np.inf], np.nan).fillna(0.0)\n",
+          "\n",
+          "    # 核心：按交易日期进行横截面单日 Z-Score 标准化 (确保每天的股票特征均值为0, 方差为1)\n",
+          "    feature_scaler = DailyCrossSectionalZScoreScaler(date_col='日期')\n",
+          "    train_data = feature_scaler.fit_transform(train_data, features)\n",
+          "    val_data = feature_scaler.transform(val_data, features)\n",
+          "    joblib.dump(feature_scaler, os.path.join(output_dir, 'scaler.pkl'))\n"
+        ]
+      ],
+      [
+        615,
+        615,
+        [
+          "    dataloader_num_workers = resolve_dataloader_num_workers()\n"
+        ]
+      ],
+      [
+        621,
+        623,
+        [
+          "        num_workers=dataloader_num_workers,\n",
+          "        pin_memory=config.get('pin_memory', device.type == 'cuda')\n"
+        ]
+      ],
+      [
+        630,
+        632,
+        [
+          "        num_workers=dataloader_num_workers,\n",
+          "        pin_memory=config.get('pin_memory', device.type == 'cuda')\n"
+        ]
+      ],
+      [
+        640,
+        641,
+        [
+          "    return_clip = compute_return_clip_bounds(\n",
+          "        train_targets,\n",
+          "        lower_q=config.get('return_clip_lower_q', 0.005),\n",
+          "        upper_q=config.get('return_clip_upper_q', 0.995),\n",
+          "    )\n",
+          "    config['return_clip'] = list(return_clip)\n",
+          "    with open(os.path.join(output_dir, 'config.json'), 'w', encoding='utf-8') as f:\n",
+          "        json.dump(config, f, indent=4, ensure_ascii=False)\n",
+          "    print(f\"Return target clip bounds: {return_clip[0]:.6f}, {return_clip[1]:.6f}\")\n",
+          "\n",
+          "    rank_criterion = WeightedRankingLoss(\n"
+        ]
+      ],
+      [
+        647,
+        647,
+        [
+          "    criterion = MultiTaskTopKLoss(\n",
+          "        rank_criterion,\n",
+          "        return_clip=return_clip,\n",
+          "        return_weight=config.get('return_loss_weight', 0.3),\n",
+          "        top_weight=config.get('top_loss_weight', 0.5),\n",
+          "        top_k=config.get('top_label_k', 10),\n",
+          "    )\n"
+        ]
+      ],
+      [
+        660,
+        661,
+        [
+          "                model, train_loader, criterion, optimizer, device, epoch, writer, grad_scaler, use_amp\n"
+        ]
+      ],
+      [
+        669,
+        670,
+        [
+          "                model, val_loader, criterion, device, writer, epoch, use_amp\n"
+        ]
+      ],
+      [
+        682,
+        686,
+        [
+          "            selection_metric = config.get('selection_metric', 'submission_score')\n",
+          "            current_score = eval_metrics.get(selection_metric, eval_metrics.get('final_score', 0.0))\n",
+          "            if current_score > best_score:\n",
+          "                best_score = current_score\n"
+        ]
+      ],
+      [
+        688,
+        692,
+        [
+          "                print(f\"保存最佳模型 - {selection_metric}: {best_score:.4f}\")\n",
+          "        print(f\"\\n训练完成！最佳 epoch: {best_epoch}, 最佳 {config.get('selection_metric', 'submission_score')}: {best_score:.4f}\")\n",
+          "        with open(os.path.join(output_dir, 'final_score.txt'), 'w', encoding='utf-8') as f:\n",
+          "            f.write(\n",
+          "                f\"Best epoch: {best_epoch}\\\\n\"\n",
+          "                f\"Selection metric: {config.get('selection_metric', 'submission_score')}\\\\n\"\n",
+          "                f\"Best score: {best_score:.6f}\\\\n\"\n",
+          "            )\n"
+        ]
+      ],
+      [
+        698,
+        698,
+        [
+          "\n",
+          "def run_ensemble_training():\n",
+          "    results = []\n",
+          "    for sequence_length in config.get('ensemble_sequence_lengths', [config['sequence_length']]):\n",
+          "        for seed in config.get('ensemble_seeds', [config.get('seed', 42)]):\n",
+          "            print(f\"\\n########## Training ensemble member: L={sequence_length}, seed={seed} ##########\")\n",
+          "            best_score = main(sequence_length=sequence_length, seed=seed, ensemble_member=True)\n",
+          "            results.append({\n",
+          "                'sequence_length': sequence_length,\n",
+          "                'seed': seed,\n",
+          "                'best_score': best_score,\n",
+          "                'output_dir': config['output_dir'],\n",
+          "            })\n",
+          "\n",
+          "    output_root = config.get('output_root', './model')\n",
+          "    os.makedirs(output_root, exist_ok=True)\n",
+          "    summary_path = os.path.join(output_root, 'ensemble_summary.json')\n",
+          "    with open(summary_path, 'w', encoding='utf-8') as f:\n",
+          "        json.dump(results, f, indent=4, ensure_ascii=False)\n",
+          "    print(f\"\\nEnsemble training summary saved to: {summary_path}\")\n",
+          "    return results\n",
+          "\n",
+          "\n",
+          "def parse_args():\n",
+          "    return argparse.Namespace(\n",
+          "        sequence_length=None,\n",
+          "        seed=None,\n",
+          "        ensemble=bool(config.get('train_ensemble', False)),\n",
+          "    )\n",
+          "\n"
+        ]
+      ],
+      [
+        699,
+        700,
+        []
+      ],
+      [
+        701,
+        703,
+        [
+          "    args = parse_args()\n",
+          "    if args.ensemble:\n",
+          "        run_ensemble_training()\n",
+          "    else:\n",
+          "        best_score = main(sequence_length=args.sequence_length, seed=args.seed)\n",
+          "        print(f\"\\n########## 训练完成！最佳 score: {best_score:.4f} ##########\")\n"
+        ]
+      ]
+    ]
+  }
+}

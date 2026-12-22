@@ -1,0 +1,6 @@
+numpy>=1.26,<3
+pandas>=2.2,<3
+scikit-learn>=1.5,<1.9
+joblib>=1.4
+xgboost>=2,<4
+tabulate>=0.9

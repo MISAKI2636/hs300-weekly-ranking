@@ -1,0 +1,1 @@
+Best epoch: 17\nSelection metric: submission_score\nBest score: 0.027742\n

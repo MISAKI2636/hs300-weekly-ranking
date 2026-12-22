@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="402" viewBox="0 0 820 402">
+<title>Best validation score by window length and seed</title>
+<rect width="820" height="402" fill="#fbfcfe" rx="12"/>
+<g font-family="Arial, sans-serif" fill="#182e46">
+<text x="38" y="40" font-size="23" font-weight="bold">Best validation score</text>
+<text x="38" y="66" font-size="15" fill="#516578">HS300   /   9 runs   /   One observation per window and seed</text>
+<path d="M90 326.0 H754" stroke="#d4dee8"/>
+<text x="73" y="331.0" text-anchor="end" font-size="14">0.00</text>
+<path d="M90 280.0 H754" stroke="#d4dee8"/>
+<text x="73" y="285.0" text-anchor="end" font-size="14">0.01</text>
+<path d="M90 234.0 H754" stroke="#d4dee8"/>
+<text x="73" y="239.0" text-anchor="end" font-size="14">0.02</text>
+<path d="M90 188.0 H754" stroke="#d4dee8"/>
+<text x="73" y="193.0" text-anchor="end" font-size="14">0.03</text>
+<path d="M90 142.0 H754" stroke="#d4dee8"/>
+<text x="73" y="147.0" text-anchor="end" font-size="14">0.04</text>
+<path d="M90 96.0 H754" stroke="#d4dee8"/>
+<text x="73" y="101.0" text-anchor="end" font-size="14">0.05</text>
+<text x="144" y="352" text-anchor="middle" font-size="15">20</text>
+<text x="417" y="352" text-anchor="middle" font-size="15">40</text>
+<text x="690" y="352" text-anchor="middle" font-size="15">60</text>
+<circle cx="480" cy="39" r="6" fill="#126C68" stroke="white" stroke-width="1.5"/>
+<text x="493" y="44" font-size="14">seed 42</text>
+<polyline points="144,141.5722 417,188.851 690,198.3868" fill="none" stroke="#126C68" stroke-width="2.6"/>
+<circle cx="144" cy="141.5722" r="6" fill="#126C68" stroke="white" stroke-width="1.5"/>
+<circle cx="417" cy="188.851" r="6" fill="#126C68" stroke="white" stroke-width="1.5"/>
+<circle cx="690" cy="198.3868" r="6" fill="#126C68" stroke="white" stroke-width="1.5"/>
+<rect x="584" y="33" width="12" height="12" fill="#AD4A1F" stroke="white" stroke-width="1.5"/>
+<text x="603" y="44" font-size="14">seed 2024</text>
+<polyline points="144,241.9212 417,196.441 690,313.281" fill="none" stroke="#AD4A1F" stroke-width="2.6"/>
+<rect x="138" y="235.9212" width="12" height="12" fill="#AD4A1F" stroke="white" stroke-width="1.5"/>
+<rect x="411" y="190.441" width="12" height="12" fill="#AD4A1F" stroke="white" stroke-width="1.5"/>
+<rect x="684" y="307.281" width="12" height="12" fill="#AD4A1F" stroke="white" stroke-width="1.5"/>
+<path d="M700 31 l8 8 -8 8 -8 -8Z" fill="#4B55A4" stroke="white" stroke-width="1.5"/>
+<text x="713" y="44" font-size="14">seed 3407</text>
+<polyline points="144,187.724 417,255.12779999999998 690,264.3186" fill="none" stroke="#4B55A4" stroke-width="2.6"/>
+<path d="M144 179.724 l8 8 -8 8 -8 -8Z" fill="#4B55A4" stroke="white" stroke-width="1.5"/>
+<path d="M417 247.12779999999998 l8 8 -8 8 -8 -8Z" fill="#4B55A4" stroke="white" stroke-width="1.5"/>
+<path d="M690 256.3186 l8 8 -8 8 -8 -8Z" fill="#4B55A4" stroke="white" stroke-width="1.5"/>
+<text x="417" y="383" font-size="16" text-anchor="middle">Lookback window (trading days)</text>
+</g></svg>
