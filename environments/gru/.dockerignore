@@ -1,0 +1,38 @@
+# ============================================================
+# .dockerignore - 精简 Docker 镜像体积
+# ============================================================
+
+# 1. Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# 2. 版本控制与 IDE 配置
+.git/
+.gitignore
+.gitattributes
+.vscode/
+.idea/
+
+# 3. 虚拟环境（非常大，绝对不能打包进去）
+.venv/
+venv/
+env/
+
+# 4. 数据与输出文件（赛题要求外部挂载，打包进去不仅违规还会导致体积超标）
+data/
+output/
+temp/
+
+# 5. 本地测试与辅助脚本（赛事方不需要）
+test/
+get_stock_data.py
+add_sentiment_features.py
+
+# 6. 其他无关文件
+asset/
+.DS_Store
+*.log
+uv.lock
+pyproject.toml
+.python-version

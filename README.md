@@ -1,61 +1,56 @@
-# 沪深 300 周度排序与两阶段选股
+# 沪深 300 周度选股 · 从序列建模到截面排序
 
-给定截至交易日 T 的日线记录，模型对同一交易日的股票打分，选出至多 5 只并分配权重。监督目标是 T+1 开盘至 T+5 开盘的相对涨幅。这个项目来自 2026 年大数据挑战赛。我设计和比较了多条建模路线，使用 Codex 辅助实现，队友继续调优比赛提交。这里整理的是我保留的最终开发版本。
+每周在同一批股票中选出最多五只并分配权重。比赛期间，我沿着两条思路反复试验。一条是先用 GRU 或 LSTM 表达单只股票的量价序列，再接树模型。另一条从赛方的 Transformer 出发，把股票之间的相对次序直接放进训练目标，再对候选集做第二次排序。
 
-**最快验证**只需要 CPU 和合成数据。另有一条 GPU 路线，用比赛基线恢复 Transformer，再将模型分数交给二阶段排序器。两条路线都有独立的小规模测试。
+这是 2026 年大数据挑战赛的开发代码。我参与方案设计和实验比较，编码过程中使用了 AI 辅助，团队提交由队友继续调参。这里以最后保留的 `New - 副本` 为默认版本。
 
-## 先跑通训练和预测
+**[最终模型](code/src/model.py) · [训练目标](code/src/train.py) · [二阶段排序](code/src/improved_pipeline.py) · [所有版本原文件对照](VERSIONS.md)**
 
-在仓库根目录使用独立的 Python 环境。以下命令基于本机 Python 3.13.9 的测试，依赖文件列出建议范围。
+## 最终版怎么选股
 
-```bash
-python -m pip install -r requirements.txt
-python -B demo.py
-```
+| 步骤 | 主要实现 | 值得查看的地方 |
+|---|---|---|
+| 整理输入 | [数据读取](code/src/data_provider.py) · [日期切分](code/src/split_train_test.py) · [标准化](code/src/feature_scaler.py) | 同一天的股票怎样对齐，跨截面特征怎样缩放 |
+| 序列建模 | [model.py](code/src/model.py) · [train.py](code/src/train.py) | 60 日窗口、特征注意力、跨股票注意力与多任务损失 |
+| 第一阶段打分 | [predict.py](code/src/predict.py) | 合并排序、收益和头部分类得分 |
+| 二阶段排序 | [improved_pipeline.py](code/src/improved_pipeline.py) · [config.py](code/src/config.py) | 用 T+1 到 T+5 开盘价计算标签，默认筛出 150 个候选，以 XGBoost 重新排序并分配权重 |
 
-[测试脚本](demo.py) 在临时目录生成 16 只虚拟股票的 240 个交易日记录，跑两折、每折最多 5 轮的 XGBoost 实验。它删除第一次预测文件，再加载刚训练的模型，检查两份输出逐字节一致、股票代码唯一、权重非负且合计为 1。成功时最后一行以 `PASS` 开头。
+按日期滚动验证时，还需要追踪第一阶段的分数由哪一段训练数据产生。即使二阶段设置了时间间隔，如果模型看过待验证周，再用它回填该周的历史得分，仍会高估泛化能力。
 
-### 换成本地数据
+## 各次迭代
 
-将有使用权的 UTF-8 日线表放在 `data/train.csv`。每行对应一只股票的一个交易日。列名及格式见 [generate](demo.py)，代码按字符串读取，日期用 YYYY-MM-DD，涨跌幅等百分数用百分点表示。
+| 目录 | 研究内容 |
+|---|---|
+| [baseline](code/src/baseline) | 赛方 THU-BDC2026-main 的 Transformer 原始实现，作为比较起点 |
+| [gru](code/src/gru) · [gru_lstm_patchtst](code/src/gru_lstm_patchtst) | ImprovedStockGRU、StockPatchTST 和 LSTM 的早期实验 |
+| [gru_xgboost](code/src/gru_xgboost) · [修订版](code/src/gru_xgboost_revised) | GRU 与树模型组合的两套训练和预测流程 |
+| [gru_xgboost_rank](code/src/gru_xgboost_rank) | 常规训练与排序训练并存，可比较 [train.py](code/src/gru_xgboost_rank/train.py) 和 [train_rank.py](code/src/gru_xgboost_rank/train_rank.py) |
+| [gru_xgboost_device](code/src/gru_xgboost_device) | 另一版特征处理、设备选择和训练切分 |
+| [lstm_xgboost](code/src/lstm_xgboost) | LSTM 与 XGBoost 流程，训练入口为 [train_lstm_pipeline.py](code/src/lstm_xgboost/train_lstm_pipeline.py) |
+| [chronos](code/src/chronos) | 用 Amazon Chronos 预训练模型做多步推理。预测逻辑在 [train.py](code/src/chronos/train.py) 中 |
+| [transformer_code2](code/src/transformer_code2) | 三个后期目录中相同的 `code2/src` 分支，保留独立的模型训练与二阶段入口 |
+| [transformer_tuning](code/src/transformer_tuning) | `New` 版，保留事件特征、两套调参入口，默认 200 个候选、10 折 |
+| [transformer_master](code/src/transformer_master/config.py) | 旧仓库快照，与最终版共用模型、训练和预测文件，配置不同 |
+| [code/src](code/src) | `New - 副本` 最终开发版，默认 150 个候选、8 折。保留比赛启动脚本使用的直接路径 |
 
-```text
-股票代码,日期,开盘,收盘,最高,最低,成交量,成交额,振幅,涨跌额,换手率,涨跌幅
-```
+## 按原工程阅读和运行
 
-```bash
-python code/src/improved_pipeline.py --stage1-source tabular --backend xgboost --n-folds 2 --max-iter 5
-python code/src/improved_pipeline.py --stage1-source tabular --backend xgboost --n-folds 2 --max-iter 5 --predict-only
-```
+根目录延续比赛框架。下载、清洗、日期切分和多模型共用模块集中在 `code/src/`，同名但内容不同的数据脚本用后缀区分。[对照表](VERSIONS.md) 给出每个版本的文件位置和复原方法。
 
-本次用 300 只股票、257,447 行本地记录完成上述缩短流程，重载结果一致。去掉 `--n-folds 2 --max-iter 5` 可使用[配置](code/src/config.py)中的训练规模。预测写入 `output/result.csv`，列为 `stock_id,weight`，实验记录在 `logs/`。不同实验请分开保存输出，只加载自己生成的可信模型。
-
-## Transformer 与二阶段排序
-
-上游为 **THU-BigDataCompetition-2026-baseline**。本仓库提供[团队改动](transformer_changes.json)和[恢复工具](restore_transformer.py)。需自行取得相匹配的比赛基线，根目录下应有 `code/src/`。工具会核对四个输入与四个输出的 SHA-256，版本不同会停止。未随仓库分发第三方基线、行情或权重。
-
-先准备支持 CUDA 的 PyTorch 环境。下面以相邻目录 `../THU-BDC2026-main` 为例，可替换为自己的基线路径。
-
-```bash
-python -m pip install -r requirements-transformer.txt
-python -B demo_transformer.py ../THU-BDC2026-main
-```
-
-[GPU 测试](demo_transformer.py) 在临时目录中恢复代码，使用 16 只虚拟股票、360 个交易日，训练 1 轮并执行两次预测，分别检查原生预测和接入二阶段后的输出。已在 PyTorch 2.6.0、CUDA 12.4、8 GB 显存环境通过。60 日窗口会留下预热缺口，过短的输入可能触发 80% 分数覆盖率检查。
-
-准备本地行情后，可按比赛 GUIDE 的入口训练。默认配置需要 NVIDIA GPU，训练 50 轮，**未在本次整理中完整重跑**。最后一步会更新前一步的结果文件。
+- **环境**　[pyproject.toml](pyproject.toml) 指定 Python 3.10 至 3.12。原依赖清单没有列全各分支的包。默认树模型另需 XGBoost，Chronos 分支另需 chronos-forecasting。最终版 Transformer 按 CUDA 环境配置。
+- **输入**　自行准备有权使用的 [日线数据](data/README.md)。已有 `data/train.csv` 时，从仓库根目录按下列顺序调用原入口。最后一条会更新 `output/result.csv`，需比较两次预测时请分别保存结果。
+- **历史版本**　建议将某一版本按对照表恢复到独立目录，各自使用单独的 `model/`、`temp/` 和 `output/`。这样原脚本里的同名模块与相对路径仍指向当时的实现。
 
 ```bash
-python restore_transformer.py ../THU-BDC2026-main
 python code/src/train.py
 python code/src/predict.py
-python code/src/improved_pipeline.py --stage1-source transformer
+python code/src/improved_pipeline.py
 ```
 
-## 如何判断改动有效
+**原版入口的已知行为**　[train.sh](train.sh) 直接进入二阶段。默认配置会寻找第一阶段权重。[test.sh](test.sh) 传入预测参数，但最终版 `parse_args()` 只从默认值和配置构建参数，不解析这两个命令行开关。请勿把它当作只读预测命令。回测脚本可能改写配置，原比赛评测工具会清理临时目录，运行前请使用独立工作副本。
 
-- [主流程](code/src/improved_pipeline.py) 负责生成标签、拼接第一阶段得分、按日期滚动验证和分配权重。整理时修复了命令行参数未生效的问题，补充了两个演示和恢复工具。
-- Transformer 融合排序、收益和头部分类分数。二阶段折间默认隔离 5 个交易日。**同一个模型回填历史得分可能泄漏未来信息**，折间隔离无法消除这种偏差。严谨比较需要逐折只用过去数据拟合第一阶段，再通过 `--stage1-score-path` 提供样本外的 `日期,股票代码,stage1_score`。
-- [九次历史实验](validation/README.md) 展示窗口和随机种子的影响。这些记录来自早期实验，不能用来报告本版性能。本次测试只检查执行流程，未验证实际收益或比赛排名。
+## 实验记录与来源
 
-依赖与比赛材料各自适用原有许可和使用条款。此处仅展示研究实现。
+[九份原始选模记录](validation/README.md) 来自 `New` 中的多窗口实验，包含 20、40、60 日窗口和三个种子。这些数值只是各轮选模记录，不能用于推断本仓库默认版本的实际收益。
+
+赛方原始代码见 [baseline](code/src/baseline) 和 [test](test)，后者是比赛评测工具。模型和数据处理逻辑保留各版原文。部分下载脚本已去除凭据，回测脚本中的机器路径已相对化。仓库不提供行情、账户、模型权重或竞赛提交包。上游框架、预训练模型及比赛材料按各自条款使用。本次归档仅做源码比对与静态核查。

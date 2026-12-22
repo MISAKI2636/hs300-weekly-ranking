@@ -1,0 +1,13 @@
+services:  
+  app:
+    image: bdc2026:latest
+    pull_policy: never
+    volumes:
+      - ./data:/app/data
+      - ./test/output:/app/output
+      - ./temp:/app/temp
+    working_dir: /app
+    command: /bin/bash /app/test.sh
+    mem_limit: 16g
+    memswap_limit: 16g
+    cpus: 10.0

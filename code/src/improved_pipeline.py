@@ -1329,10 +1329,7 @@ def compute_transformer_stage1_scores(
         return pd.DataFrame(columns=[DATE_COL, STOCK_COL, STAGE1_SCORE_COL])
 
     import torch
-    try:
-        import predict as transformer_predict
-    except ImportError as exc:
-        raise ImportError("Use --stage1-score-path with out-of-fold scores, or supply the matching upstream Transformer modules.") from exc
+    import predict as transformer_predict
     from model import StockTransformer
     from device_utils import amp_enabled, autocast_context
 
@@ -1364,7 +1361,7 @@ def compute_transformer_stage1_scores(
         processed = normalize_transformer_features_for_inference(processed_base, features, model_dir)
         sequence_cache = build_transformer_sequence_cache(processed, features, stockid2idx)
         model = StockTransformer(input_dim=len(features), config=model_config, num_stocks=len(stock_ids))
-        model.load_state_dict(torch.load(model_dir / "best_model.pth", map_location=device, weights_only=True))
+        model.load_state_dict(torch.load(model_dir / "best_model.pth", map_location=device))
         model.to(device)
         model.eval()
         use_amp = amp_enabled(model_config, device)
@@ -2038,17 +2035,6 @@ def parse_args() -> argparse.Namespace:
     defaults["disable_per_stock_trees"] = not bool(defaults.pop("enable_per_stock_trees", False))
     defaults.pop("portfolio_methods", None)
     defaults.pop("second_stage_feature_mode", None)
-    parser = argparse.ArgumentParser(description="Weekly stock ranking on local daily CSV files")
-    for name in ("data_path", "output_path", "logs_dir", "model_dir", "experiments_path",
-                 "stage1_score_path", "transformer_model_root", "blacklist_path"):
-        parser.add_argument("--" + name.replace("_","-"), default=argparse.SUPPRESS)
-    for name in ("n_folds", "min_train_days", "max_iter", "candidate_size", "seed"):
-        parser.add_argument("--" + name.replace("_","-"), type=int, default=argparse.SUPPRESS)
-    parser.add_argument("--backend", choices=["xgboost","sklearn","lightgbm"], default=argparse.SUPPRESS)
-    parser.add_argument("--stage1-source", choices=["tabular","transformer","none","auto"], default=argparse.SUPPRESS)
-    parser.add_argument("--predict-only", action="store_true", default=argparse.SUPPRESS)
-    parser.add_argument("--auto-train-if-missing", action="store_true", default=argparse.SUPPRESS)
-    defaults.update(vars(parser.parse_args()))
     return argparse.Namespace(**defaults)
 
 
