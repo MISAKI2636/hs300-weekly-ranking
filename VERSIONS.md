@@ -37,8 +37,8 @@
 | `code/src/predict.py` | [code/src/predict.py](code/src/predict.py) |
 | `code/src/train.py` | [code/src/train.py](code/src/train.py) |
 | `code/src/utils.py` | [code/src/utils.py](code/src/utils.py) |
-| `data/split_train_test.py` | [code/src/split_train_test.py](code/src/split_train_test.py) |
-| `get_stock_data_tushare.py` | [code/src/get_stock_data_tushare.py](code/src/get_stock_data_tushare.py) · 改用同项目的环境变量原行 |
+| `data/split_train_test.py` | [code/src/scripts/split_train_test.py](code/src/scripts/split_train_test.py) |
+| `get_stock_data_tushare.py` | [code/src/scripts/get_stock_data_tushare.py](code/src/scripts/get_stock_data_tushare.py) · 改用同项目的环境变量原行 |
 | `historical_backtest_external.py` | [historical_backtest_external.py](historical_backtest_external.py) · 本地盘符改为相对目录 |
 | `run_backtest.py` | [run_backtest.py](run_backtest.py) · 本地盘符改为相对目录 |
 | `.dockerignore` | [.dockerignore](.dockerignore) |
@@ -68,8 +68,8 @@
 | `code/src/tune_stage2.py` | [code/src/transformer_tuning/tune_stage2.py](code/src/transformer_tuning/tune_stage2.py) |
 | `code/src/tune_stage2_conservative.py` | [code/src/transformer_tuning/tune_stage2_conservative.py](code/src/transformer_tuning/tune_stage2_conservative.py) |
 | `code/src/utils.py` | [code/src/utils.py](code/src/utils.py) |
-| `data/split_train_test.py` | [code/src/split_train_test_transformer_tuning.py](code/src/split_train_test_transformer_tuning.py) |
-| `get_stock_data_tushare.py` | [code/src/get_stock_data_tushare_transformer_tuning.py](code/src/get_stock_data_tushare_transformer_tuning.py) · 改用同项目的环境变量原行 |
+| `data/split_train_test.py` | [code/src/scripts/split_train_test_transformer_tuning.py](code/src/scripts/split_train_test_transformer_tuning.py) |
+| `get_stock_data_tushare.py` | [code/src/scripts/get_stock_data_tushare_transformer_tuning.py](code/src/scripts/get_stock_data_tushare_transformer_tuning.py) · 改用同项目的环境变量原行 |
 | `historical_backtest_external.py` | [historical_backtest_external.py](historical_backtest_external.py) · 本地盘符改为相对目录 |
 | `run_backtest.py` | [run_backtest.py](run_backtest.py) · 本地盘符改为相对目录 |
 | `run_backtest_15_19.py` | [run_backtest_15_19.py](run_backtest_15_19.py) · 本地盘符改为相对目录 |
@@ -98,8 +98,8 @@
 | `code/src/predict.py` | [code/src/predict.py](code/src/predict.py) |
 | `code/src/train.py` | [code/src/train.py](code/src/train.py) |
 | `code/src/utils.py` | [code/src/utils.py](code/src/utils.py) |
-| `data/split_train_test.py` | [code/src/split_train_test_transformer_master.py](code/src/split_train_test_transformer_master.py) |
-| `get_stock_data_tushare.py` | [code/src/get_stock_data_tushare_transformer_master.py](code/src/get_stock_data_tushare_transformer_master.py) |
+| `data/split_train_test.py` | [code/src/scripts/split_train_test_transformer_master.py](code/src/scripts/split_train_test_transformer_master.py) |
+| `get_stock_data_tushare.py` | [code/src/scripts/get_stock_data_tushare_transformer_master.py](code/src/scripts/get_stock_data_tushare_transformer_master.py) |
 | `historical_backtest_external.py` | [historical_backtest_external.py](historical_backtest_external.py) · 本地盘符改为相对目录 |
 | `run_backtest.py` | [run_backtest.py](run_backtest.py) · 本地盘符改为相对目录 |
 | `run_backtest_15_19.py` | [run_backtest_15_19.py](run_backtest_15_19.py) · 本地盘符改为相对目录 |
@@ -142,8 +142,8 @@
 | `code/src/predict.py` | [code/src/baseline/predict.py](code/src/baseline/predict.py) |
 | `code/src/train.py` | [code/src/baseline/train.py](code/src/baseline/train.py) |
 | `code/src/utils.py` | [code/src/baseline/utils.py](code/src/baseline/utils.py) |
-| `data/split_train_test.py` | [code/src/split_train_test_baseline.py](code/src/split_train_test_baseline.py) |
-| `get_stock_data.py` | [code/src/get_stock_data.py](code/src/get_stock_data.py) |
+| `data/split_train_test.py` | [code/src/scripts/split_train_test_baseline.py](code/src/scripts/split_train_test_baseline.py) |
+| `get_stock_data.py` | [code/src/scripts/get_stock_data.py](code/src/scripts/get_stock_data.py) |
 | `test/score_docker.py` | [test/score_docker.py](test/score_docker.py) |
 | `test/score_self.py` | [test/score_self.py](test/score_self.py) |
 | `test/test.py` | [test/test.py](test/test.py) |
@@ -169,8 +169,8 @@
 | `code/src/predict.py` | [code/src/baseline/predict.py](code/src/baseline/predict.py) |
 | `code/src/train.py` | [code/src/chronos/train.py](code/src/chronos/train.py) |
 | `code/src/utils.py` | [code/src/baseline/utils.py](code/src/baseline/utils.py) |
-| `data/split_train_test.py` | [code/src/split_train_test_chronos.py](code/src/split_train_test_chronos.py) |
-| `get_stock_data.py` | [code/src/get_stock_data.py](code/src/get_stock_data.py) |
+| `data/split_train_test.py` | [code/src/scripts/split_train_test_chronos.py](code/src/scripts/split_train_test_chronos.py) |
+| `get_stock_data.py` | [code/src/scripts/get_stock_data.py](code/src/scripts/get_stock_data.py) |
 | `.dockerignore` | [.dockerignore](.dockerignore) |
 | `.python-version` | [.python-version](.python-version) |
 | `Dockerfile` | [Dockerfile](Dockerfile) |
@@ -194,9 +194,9 @@
 | `code/src/train.py` | [code/src/gru/train.py](code/src/gru/train.py) |
 | `code/src/utils.py` | [code/src/gru/utils.py](code/src/gru/utils.py) |
 | `code/src/__init__.py` | [code/src/__init__.py](code/src/__init__.py) |
-| `add_sentiment_features.py` | [code/src/add_sentiment_features.py](code/src/add_sentiment_features.py) |
-| `data/split_train_test.py` | [code/src/split_train_test_gru.py](code/src/split_train_test_gru.py) |
-| `get_stock_data.py` | [code/src/get_stock_data.py](code/src/get_stock_data.py) |
+| `add_sentiment_features.py` | [code/src/scripts/add_sentiment_features.py](code/src/scripts/add_sentiment_features.py) |
+| `data/split_train_test.py` | [code/src/scripts/split_train_test_gru.py](code/src/scripts/split_train_test_gru.py) |
+| `get_stock_data.py` | [code/src/scripts/get_stock_data.py](code/src/scripts/get_stock_data.py) |
 | `.dockerignore` | [environments/gru/.dockerignore](environments/gru/.dockerignore) |
 | `.python-version` | [.python-version](.python-version) |
 | `Dockerfile` | [environments/gru/Dockerfile](environments/gru/Dockerfile) |
@@ -237,10 +237,10 @@
 | `code/src/train.py` | [code/src/gru_xgboost/train.py](code/src/gru_xgboost/train.py) |
 | `code/src/utils.py` | [code/src/gru_xgboost/utils.py](code/src/gru_xgboost/utils.py) |
 | `code/src/__init__.py` | [code/src/__init__.py](code/src/__init__.py) |
-| `add_sentiment_features.py` | [code/src/add_sentiment_features_gru_xgboost.py](code/src/add_sentiment_features_gru_xgboost.py) |
-| `data/split_train_test.py` | [code/src/split_train_test_gru_xgboost.py](code/src/split_train_test_gru_xgboost.py) |
-| `get_stock_data.py` | [code/src/get_stock_data_gru_xgboost.py](code/src/get_stock_data_gru_xgboost.py) |
-| `ifin_data.py` | [code/src/ifin_data.py](code/src/ifin_data.py) · 清空登录参数 |
+| `add_sentiment_features.py` | [code/src/scripts/add_sentiment_features_gru_xgboost.py](code/src/scripts/add_sentiment_features_gru_xgboost.py) |
+| `data/split_train_test.py` | [code/src/scripts/split_train_test_gru_xgboost.py](code/src/scripts/split_train_test_gru_xgboost.py) |
+| `get_stock_data.py` | [code/src/scripts/get_stock_data_gru_xgboost.py](code/src/scripts/get_stock_data_gru_xgboost.py) |
+| `ifin_data.py` | [code/src/scripts/ifin_data.py](code/src/scripts/ifin_data.py) · 清空登录参数 |
 | `.dockerignore` | [environments/gru/.dockerignore](environments/gru/.dockerignore) |
 | `.python-version` | [.python-version](.python-version) |
 | `Dockerfile` | [environments/gru/Dockerfile](environments/gru/Dockerfile) |
@@ -265,11 +265,11 @@
 | `code/src/train.py` | [code/src/gru_xgboost_revised/train.py](code/src/gru_xgboost_revised/train.py) |
 | `code/src/utils.py` | [code/src/gru_xgboost_revised/utils.py](code/src/gru_xgboost_revised/utils.py) |
 | `code/src/__init__.py` | [code/src/__init__.py](code/src/__init__.py) |
-| `add_sentiment_features.py` | [code/src/add_sentiment_features_gru_xgboost_revised.py](code/src/add_sentiment_features_gru_xgboost_revised.py) |
-| `code/src/merge_hk_data.py` | [code/src/merge_hk_data.py](code/src/merge_hk_data.py) |
-| `code/src/merge_northbound.py` | [code/src/merge_northbound.py](code/src/merge_northbound.py) |
-| `data/split_train_test.py` | [code/src/split_train_test_gru_xgboost_revised.py](code/src/split_train_test_gru_xgboost_revised.py) |
-| `get_stock_data.py` | [code/src/get_stock_data_gru_xgboost_revised.py](code/src/get_stock_data_gru_xgboost_revised.py) |
+| `add_sentiment_features.py` | [code/src/scripts/add_sentiment_features_gru_xgboost_revised.py](code/src/scripts/add_sentiment_features_gru_xgboost_revised.py) |
+| `code/src/merge_hk_data.py` | [code/src/scripts/merge_hk_data.py](code/src/scripts/merge_hk_data.py) |
+| `code/src/merge_northbound.py` | [code/src/scripts/merge_northbound.py](code/src/scripts/merge_northbound.py) |
+| `data/split_train_test.py` | [code/src/scripts/split_train_test_gru_xgboost_revised.py](code/src/scripts/split_train_test_gru_xgboost_revised.py) |
+| `get_stock_data.py` | [code/src/scripts/get_stock_data_gru_xgboost_revised.py](code/src/scripts/get_stock_data_gru_xgboost_revised.py) |
 | `.dockerignore` | [.dockerignore](.dockerignore) |
 | `.python-version` | [.python-version](.python-version) |
 | `Dockerfile` | [Dockerfile](Dockerfile) |
@@ -298,14 +298,14 @@
 | `code/src/utils_rank.py` | [code/src/gru_xgboost_rank/utils_rank.py](code/src/gru_xgboost_rank/utils_rank.py) |
 | `code/src/__init__.py` | [code/src/__init__.py](code/src/__init__.py) |
 | `code/src/set_seed.py` | [code/src/set_seed.py](code/src/set_seed.py) |
-| `code/src/format_hk_data.py` | [code/src/format_hk_data.py](code/src/format_hk_data.py) |
-| `code/src/merge_hk_data.py` | [code/src/merge_hk_data_gru_xgboost_rank.py](code/src/merge_hk_data_gru_xgboost_rank.py) |
-| `code/src/merge_northbound.py` | [code/src/merge_northbound_gru_xgboost_rank.py](code/src/merge_northbound_gru_xgboost_rank.py) |
-| `data/change_format_hk.py` | [code/src/change_format_hk.py](code/src/change_format_hk.py) |
-| `data/change_format_hs.py` | [code/src/change_format_hs.py](code/src/change_format_hs.py) |
-| `data/change_format_nb.py` | [code/src/change_format_nb.py](code/src/change_format_nb.py) |
-| `data/split_train_test.py` | [code/src/split_train_test_gru_xgboost_revised.py](code/src/split_train_test_gru_xgboost_revised.py) |
-| `get_stock_data.py` | [code/src/get_stock_data_gru_xgboost_rank.py](code/src/get_stock_data_gru_xgboost_rank.py) |
+| `code/src/format_hk_data.py` | [code/src/scripts/format_hk_data.py](code/src/scripts/format_hk_data.py) |
+| `code/src/merge_hk_data.py` | [code/src/scripts/merge_hk_data_gru_xgboost_rank.py](code/src/scripts/merge_hk_data_gru_xgboost_rank.py) |
+| `code/src/merge_northbound.py` | [code/src/scripts/merge_northbound_gru_xgboost_rank.py](code/src/scripts/merge_northbound_gru_xgboost_rank.py) |
+| `data/change_format_hk.py` | [code/src/scripts/change_format_hk.py](code/src/scripts/change_format_hk.py) |
+| `data/change_format_hs.py` | [code/src/scripts/change_format_hs.py](code/src/scripts/change_format_hs.py) |
+| `data/change_format_nb.py` | [code/src/scripts/change_format_nb.py](code/src/scripts/change_format_nb.py) |
+| `data/split_train_test.py` | [code/src/scripts/split_train_test_gru_xgboost_revised.py](code/src/scripts/split_train_test_gru_xgboost_revised.py) |
+| `get_stock_data.py` | [code/src/scripts/get_stock_data_gru_xgboost_rank.py](code/src/scripts/get_stock_data_gru_xgboost_rank.py) |
 | `.dockerignore` | [.dockerignore](.dockerignore) |
 | `.python-version` | [.python-version](.python-version) |
 | `Dockerfile` | [Dockerfile](Dockerfile) |
@@ -330,11 +330,11 @@
 | `code/src/train.py` | [code/src/gru_xgboost_device/train.py](code/src/gru_xgboost_device/train.py) |
 | `code/src/utils.py` | [code/src/gru_xgboost_device/utils.py](code/src/gru_xgboost_device/utils.py) |
 | `code/src/__init__.py` | [code/src/__init__.py](code/src/__init__.py) |
-| `code/src/merge/format_hk_data.py` | [code/src/format_hk_data.py](code/src/format_hk_data.py) |
-| `code/src/merge/merge_hk_data.py` | [code/src/merge_hk_data_gru_xgboost_device.py](code/src/merge_hk_data_gru_xgboost_device.py) |
-| `code/src/merge/merge_northbound.py` | [code/src/merge_northbound_gru_xgboost_rank.py](code/src/merge_northbound_gru_xgboost_rank.py) |
-| `data/split_train_test.py` | [code/src/split_train_test_transformer_master.py](code/src/split_train_test_transformer_master.py) |
-| `get_stock_data_tushare.py` | [code/src/get_stock_data_tushare_gru_xgboost_device.py](code/src/get_stock_data_tushare_gru_xgboost_device.py) |
+| `code/src/merge/format_hk_data.py` | [code/src/scripts/format_hk_data.py](code/src/scripts/format_hk_data.py) |
+| `code/src/merge/merge_hk_data.py` | [code/src/scripts/merge_hk_data_gru_xgboost_device.py](code/src/scripts/merge_hk_data_gru_xgboost_device.py) |
+| `code/src/merge/merge_northbound.py` | [code/src/scripts/merge_northbound_gru_xgboost_rank.py](code/src/scripts/merge_northbound_gru_xgboost_rank.py) |
+| `data/split_train_test.py` | [code/src/scripts/split_train_test_transformer_master.py](code/src/scripts/split_train_test_transformer_master.py) |
+| `get_stock_data_tushare.py` | [code/src/scripts/get_stock_data_tushare_gru_xgboost_device.py](code/src/scripts/get_stock_data_tushare_gru_xgboost_device.py) |
 | `.dockerignore` | [.dockerignore](.dockerignore) |
 | `.python-version` | [.python-version](.python-version) |
 | `Dockerfile` | [Dockerfile](Dockerfile) |
@@ -357,14 +357,14 @@
 | `code/src/train_lstm_pipeline.py` | [code/src/lstm_xgboost/train_lstm_pipeline.py](code/src/lstm_xgboost/train_lstm_pipeline.py) |
 | `code/src/utils_lstm.py` | [code/src/lstm_xgboost/utils_lstm.py](code/src/lstm_xgboost/utils_lstm.py) |
 | `code/src/set_seed.py` | [code/src/set_seed.py](code/src/set_seed.py) |
-| `code/src/format_hk_data.py` | [code/src/format_hk_data.py](code/src/format_hk_data.py) |
-| `code/src/merge_hk_data.py` | [code/src/merge_hk_data_lstm_xgboost.py](code/src/merge_hk_data_lstm_xgboost.py) |
-| `code/src/merge_northbound.py` | [code/src/merge_northbound_gru_xgboost_rank.py](code/src/merge_northbound_gru_xgboost_rank.py) |
-| `data/change_format_hk.py` | [code/src/change_format_hk_lstm_xgboost.py](code/src/change_format_hk_lstm_xgboost.py) |
-| `data/change_format_hs.py` | [code/src/change_format_hs.py](code/src/change_format_hs.py) |
-| `data/change_format_nb.py` | [code/src/change_format_nb.py](code/src/change_format_nb.py) |
-| `data/split_train_test.py` | [code/src/split_train_test_gru_xgboost_revised.py](code/src/split_train_test_gru_xgboost_revised.py) |
-| `get_stock_data.py` | [code/src/get_stock_data_lstm_xgboost.py](code/src/get_stock_data_lstm_xgboost.py) |
+| `code/src/format_hk_data.py` | [code/src/scripts/format_hk_data.py](code/src/scripts/format_hk_data.py) |
+| `code/src/merge_hk_data.py` | [code/src/scripts/merge_hk_data_lstm_xgboost.py](code/src/scripts/merge_hk_data_lstm_xgboost.py) |
+| `code/src/merge_northbound.py` | [code/src/scripts/merge_northbound_gru_xgboost_rank.py](code/src/scripts/merge_northbound_gru_xgboost_rank.py) |
+| `data/change_format_hk.py` | [code/src/scripts/change_format_hk_lstm_xgboost.py](code/src/scripts/change_format_hk_lstm_xgboost.py) |
+| `data/change_format_hs.py` | [code/src/scripts/change_format_hs.py](code/src/scripts/change_format_hs.py) |
+| `data/change_format_nb.py` | [code/src/scripts/change_format_nb.py](code/src/scripts/change_format_nb.py) |
+| `data/split_train_test.py` | [code/src/scripts/split_train_test_gru_xgboost_revised.py](code/src/scripts/split_train_test_gru_xgboost_revised.py) |
+| `get_stock_data.py` | [code/src/scripts/get_stock_data_lstm_xgboost.py](code/src/scripts/get_stock_data_lstm_xgboost.py) |
 | `.dockerignore` | [.dockerignore](.dockerignore) |
 | `.python-version` | [.python-version](.python-version) |
 | `Dockerfile` | [Dockerfile](Dockerfile) |
@@ -388,8 +388,8 @@
 | `code/src/predict.py` | [code/src/baseline/predict.py](code/src/baseline/predict.py) |
 | `code/src/train.py` | [code/src/baseline/train.py](code/src/baseline/train.py) |
 | `code/src/utils.py` | [code/src/baseline/utils.py](code/src/baseline/utils.py) |
-| `data/split_train_test.py` | [code/src/split_train_test_baseline.py](code/src/split_train_test_baseline.py) |
-| `get_stock_data.py` | [code/src/get_stock_data_baseline_nested.py](code/src/get_stock_data_baseline_nested.py) |
+| `data/split_train_test.py` | [code/src/scripts/split_train_test_baseline.py](code/src/scripts/split_train_test_baseline.py) |
+| `get_stock_data.py` | [code/src/scripts/get_stock_data_baseline_nested.py](code/src/scripts/get_stock_data_baseline_nested.py) |
 | `.dockerignore` | [.dockerignore](.dockerignore) |
 | `.python-version` | [.python-version](.python-version) |
 | `Dockerfile` | [Dockerfile](Dockerfile) |

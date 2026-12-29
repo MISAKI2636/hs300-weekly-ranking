@@ -68,7 +68,7 @@ hs300-weekly-ranking/
 │   ├── transformer_tuning/       #   调参版
 │   ├── gru_xgboost/ · gru_xgboost_rank/ · lstm_xgboost/ · chronos/ · gru_lstm_patchtst/
 │   │                             #   各时序模型实验分支
-│   └── *_*.py                    #   数据获取 / 切分 / 格式转换等历史脚本
+│   └── scripts/                  #   数据获取 / 切分 / 格式转换等辅助脚本
 ├── environments/                 # 各模型独立的 Docker / uv 环境
 ├── test/                         # 赛方评测工具与自测脚本
 ├── validation/records/           # 历史窗口 × 随机种子的验证记录

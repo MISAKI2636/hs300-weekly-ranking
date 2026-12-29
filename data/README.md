@@ -1,6 +1,6 @@
 # 行情输入
 
-训练脚本按项目根目录查找 `data/train.csv`。若持有原始日线表，可对照 [最终版切分脚本](../code/src/split_train_test.py) 的日期范围与默认路径准备训练和测试分段。原始表的默认文件名为 `stock_data.csv`。
+训练脚本按项目根目录查找 `data/train.csv`。若持有原始日线表，可对照 [最终版切分脚本](../code/src/scripts/split_train_test.py) 的日期范围与默认路径准备训练和测试分段。原始表的默认文件名为 `stock_data.csv`。
 
 ```text
 股票代码,日期,开盘,收盘,最高,最低,成交量,成交额,振幅,涨跌额,换手率,涨跌幅
