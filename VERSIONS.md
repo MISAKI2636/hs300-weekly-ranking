@@ -22,7 +22,7 @@
 - `New`、`New - 副本` 和旧仓库快照共用同一套 [code2](#code2) 文件。旧仓快照与主仓早期版本的四份核心文件仅换行不同；当前默认入口已包含后续模型改动，历史代码应从对应历史版本还原，不能混用当前模型。
 - 早期 `train-Lstm.py` 使用 `from model import StockLSTM`，需配套查看 `model-Lstm.py`。Chronos 的 `predict.py` 沿用官方脚本，实际 Chronos 推理写在 `train.py`。原来没有独立入口的版本未补写新入口。
 
-[New - 副本](#final) · [New](#version-9) · [Quantitative-Stock-Forecasting-hs300-master](#version-11) · [后期三个目录共用的 code2](#code2) · [THU-BDC2026-main](#version-12) · [Chronos](#version-0) · [GRU网络](#version-7) · [GRU+Lstm代码副本](#version-2) · [GRU+XGBoost](#version-3) · [GRU+XGBoost - Claude修改](#version-4) · [GRU+Xgboost(升维）](#version-5) · [GRU+Xgboost(升维） - 副本](#version-6) · [Lstm+Xgboost](#version-8) · [官方目录中的同名嵌套副本](#version-14)
+[New - 副本](#final) · [New](#version-9) · [Quantitative-Stock-Forecasting-hs300-master](#version-11) · [后期三个目录共用的 code2](#code2) · [THU-BDC2026-main](#version-12) · [Chronos](#version-0) · [GRU网络](#version-7) · [GRU+Lstm代码副本](#version-2) · [GRU+XGBoost](#version-3) · [GRU+XGBoost - 修改](#version-4) · [GRU+Xgboost(升维）](#version-5) · [GRU+Xgboost(升维） - 副本](#version-6) · [Lstm+Xgboost](#version-8) · [官方目录中的同名嵌套副本](#version-14)
 
 <a id="final"></a>
 
@@ -260,7 +260,7 @@
 
 <a id="version-4"></a>
 
-## GRU+XGBoost - Claude修改
+## GRU+XGBoost - 修改
 
 | 原路径 | 当前文件 |
 |---|---|
