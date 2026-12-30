@@ -77,7 +77,7 @@ def run_split(
     test_end: pd.Timestamp,
 ) -> None:
     split_dir.mkdir(parents=True, exist_ok=True)
-    split_script = root / "data" / "split_train_test.py"
+    split_script = root / "code" / "src" / "scripts" / "split_train_test.py"
     cmd = [
         sys.executable,
         str(split_script),

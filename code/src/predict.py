@@ -133,10 +133,40 @@ def model_artifacts_exist(model_dir):
 	return os.path.exists(os.path.join(model_dir, 'best_model.pth'))
 
 
+def normalize_model_dir(model_dir):
+	return os.path.normcase(os.path.abspath(str(model_dir)))
+
+
+def load_ensemble_manifest():
+	manifest_path = config.get(
+		'ensemble_manifest_path',
+		os.path.join(config.get('output_root', './model'), 'ensemble_summary.json'),
+	)
+	if not os.path.exists(manifest_path):
+		return {}
+	with open(manifest_path, 'r', encoding='utf-8') as f:
+		return json.load(f)
+
+
+def _dirs_from_manifest():
+	manifest = load_ensemble_manifest()
+	members = manifest.get('members', []) if isinstance(manifest, dict) else []
+	model_dirs = []
+	for member in members:
+		model_dir = member.get('model_dir') or member.get('output_dir')
+		if model_dir and model_artifacts_exist(model_dir) and model_dir not in model_dirs:
+			model_dirs.append(model_dir)
+	return model_dirs
+
+
 def discover_model_dirs():
 	configured_dirs = config.get('ensemble_model_dirs')
 	if configured_dirs:
 		return [model_dir for model_dir in configured_dirs if model_artifacts_exist(model_dir)]
+
+	manifest_dirs = _dirs_from_manifest()
+	if manifest_dirs:
+		return manifest_dirs
 
 	candidates = []
 	for sequence_length in config.get('ensemble_sequence_lengths', []):
@@ -151,6 +181,62 @@ def discover_model_dirs():
 	if candidates:
 		return candidates
 	return [config['output_dir']]
+
+
+def ensemble_member_weights(model_dirs):
+	manifest = load_ensemble_manifest()
+	members = manifest.get('members', []) if isinstance(manifest, dict) else []
+	score_by_dir = {}
+	for member in members:
+		model_dir = member.get('model_dir') or member.get('output_dir')
+		if not model_dir:
+			continue
+		score = member.get('best_score')
+		try:
+			score_by_dir[normalize_model_dir(model_dir)] = float(score)
+		except (TypeError, ValueError):
+			continue
+
+	known_scores = [score for score in score_by_dir.values() if np.isfinite(score)]
+	if not known_scores:
+		return {model_dir: 1.0 for model_dir in model_dirs}
+
+	min_score = min(known_scores)
+	floor = max(float(config.get('ensemble_member_weight_floor', 0.25)), 0.0)
+	weights = {}
+	for model_dir in model_dirs:
+		score = score_by_dir.get(normalize_model_dir(model_dir))
+		if score is None or not np.isfinite(score):
+			weights[model_dir] = 1.0
+		else:
+			weights[model_dir] = floor + max(0.0, score - min_score)
+	return weights
+
+
+def combine_ensemble_member_scores(score_weight_pairs, max_members):
+	if not score_weight_pairs:
+		return np.nan
+	scores = np.asarray([pair[0] for pair in score_weight_pairs], dtype=np.float64)
+	weights = np.asarray([pair[1] for pair in score_weight_pairs], dtype=np.float64)
+	weights = np.nan_to_num(weights, nan=1.0, posinf=1.0, neginf=1.0).clip(min=0.0)
+	if weights.sum() <= 0:
+		weights = np.ones_like(scores)
+	weights = weights / weights.sum()
+	mean_score = float(np.sum(scores * weights))
+	method = str(config.get('ensemble_score_method', 'weighted_mean_disagreement_penalty'))
+	if method == 'mean':
+		return mean_score
+	if method in {'weighted_mean', 'weighted_mean_disagreement_penalty'}:
+		if method == 'weighted_mean_disagreement_penalty':
+			variance = float(np.sum(weights * (scores - mean_score) ** 2))
+			std = variance ** 0.5
+			penalty = max(float(config.get('ensemble_disagreement_penalty', 0.08)), 0.0)
+			mean_score -= penalty * std
+			min_members = int(config.get('ensemble_min_members', 1))
+			if max_members >= min_members and len(scores) < min_members:
+				mean_score -= penalty * (min_members - len(scores)) / max(1, min_members)
+		return float(np.clip(mean_score, 0.0, 1.0))
+	raise ValueError(f'unsupported ensemble_score_method: {method}')
 
 
 def load_model_config(model_dir):
@@ -295,6 +381,7 @@ def main():
 	processed[features] = processed[features].replace([np.inf, -np.inf], np.nan).fillna(0.0)
 
 	device = get_device(config, context='prediction')
+	member_weights = ensemble_member_weights(model_dirs)
 	score_accumulator = {}
 	model_stock_counts = []
 	for model_dir in model_dirs:
@@ -308,11 +395,12 @@ def main():
 			device,
 		)
 		model_stock_counts.append(len(sequence_stock_ids))
+		member_weight = member_weights.get(model_dir, 1.0)
 		for stock_id, rank_score in zip(sequence_stock_ids, rank_percentiles(scores)):
-			score_accumulator.setdefault(stock_id, []).append(float(rank_score))
+			score_accumulator.setdefault(stock_id, []).append((float(rank_score), float(member_weight)))
 
 	final_scores = {
-		stock_id: float(np.mean(rank_scores))
+		stock_id: combine_ensemble_member_scores(rank_scores, len(model_dirs))
 		for stock_id, rank_scores in score_accumulator.items()
 	}
 	ranked_stock_ids = [
@@ -338,6 +426,7 @@ def main():
 	print(f'预测日期: {latest_date.date()}')
 	print(f'参与模型数: {len(model_dirs)}')
 	print(f'单模型参与排序股票数: {model_stock_counts}')
+	print(f"Stage1 ensemble method: {config.get('ensemble_score_method')}, member_weights={member_weights}")
 	print(f'最终参与排序股票数: {len(ranked_stock_ids)}')
 	print(f"输出权重策略: {config.get('prediction_weight_strategy', 'softmax')}, weights={output_df['weight'].tolist()}")
 	print(f'结果已写入: {output_path}')

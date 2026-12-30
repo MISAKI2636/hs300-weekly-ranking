@@ -2,6 +2,8 @@
 
 第一列是原工程路径，第二列链接到归并后的文件。同一链接可被多个版本共用。统一换行后相同的文件只存一份。临时配置修改脚本、本地批处理、自动备份及执行产物未纳入。
 
+最终版 `code/src/` 反映本地最终项目目录 已提供的本地开发快照（含未提交改动）的最新状态：Stage1 Transformer 候选池 `candidate_size=200`，Stage2 为四头 XGBoost（排序、回撤门、位置、回归）与市场状态门控因子注意力，十折 walk-forward 按 `portfolio_return` 选型。
+
 ## 跨版本共用的模块
 
 | 原实验 | 还原到该版 `code/src/` 的文件 |
@@ -9,15 +11,15 @@
 | GRU 升维副本 | [model.py](code/src/gru_xgboost_revised/model.py) 与修订版相同。只用当前目录的配置、特征和训练文件 |
 | GRU 排序、LSTM + XGBoost | 共用 [set_seed.py](code/src/set_seed.py)，两版的 `config_rank.py` 各自保留 |
 | New 调参版 | [utils.py](code/src/utils.py)、[data_provider.py](code/src/data_provider.py)、[device_utils.py](code/src/device_utils.py) 和 [feature_scaler.py](code/src/feature_scaler.py) 与最终版相同 |
-| code2 | 在自己的 `code2/src/` 下使用上面四份文件以及 [model.py](code/src/model.py)，另配本分支的配置、训练、预测和排序脚本 |
+| code2 | 在自己的 `code2/src/` 下使用上面四份文件以及 [历史 model.py](code/src/transformer_master/model.py)，另配本分支的配置、训练、预测和排序脚本 |
 
-[外部历史回测](historical_backtest_external.py) 仍按原目录调用 `data/split_train_test.py`。需要回放时，把对应的切分文件放回这个位置。[逐段回测](run_backtest.py) 会写入配置和预测结果，使用原比赛的 [score_self.py](test/score_self.py) 计分。各版本中相同的官方评测工具统一存放在根目录的 [test](test)。
+[外部历史回测](historical_backtest_external.py) 已改为调用 `code/src/scripts/split_train_test.py`，无需恢复旧目录。[逐段回测](run_backtest.py) 会写入配置和预测结果，使用原比赛的 [score_self.py](test/score_self.py) 计分。各版本中相同的官方评测工具统一存放在根目录的 [test](test)。
 
 ## 版本还原与入口
 
 - [最终版](#final) 的模型入口仍在 `code/src`。先读配置和训练，再看预测与二阶段。
 - 对照早期版本时，在独立目录中按左列还原文件名和相对路径。工程中多处使用 `from model import ...`，直接混用不同版本的同名模块会选错模型。
-- `New`、`New - 副本` 和旧仓库快照共用同一套 [code2](#code2) 文件。旧仓库快照与最终版的 `code/src` 仅配置不同，另保留各自切分脚本。
+- `New`、`New - 副本` 和旧仓库快照共用同一套 [code2](#code2) 文件。旧仓快照与主仓基线的四份核心文件仅换行不同；当前默认入口已包含后续模型改动，历史代码应从来源提交还原，不能混用当前模型。
 - 早期 `train-Lstm.py` 使用 `from model import StockLSTM`，需配套查看 `model-Lstm.py`。Chronos 的 `predict.py` 沿用官方脚本，实际 Chronos 推理写在 `train.py`。原来没有独立入口的版本未补写新入口。
 
 [New - 副本](#final) · [New](#version-9) · [Quantitative-Stock-Forecasting-hs300-master](#version-11) · [后期三个目录共用的 code2](#code2) · [THU-BDC2026-main](#version-12) · [Chronos](#version-0) · [GRU网络](#version-7) · [GRU+Lstm代码副本](#version-2) · [GRU+XGBoost](#version-3) · [GRU+XGBoost - Claude修改](#version-4) · [GRU+Xgboost(升维）](#version-5) · [GRU+Xgboost(升维） - 副本](#version-6) · [Lstm+Xgboost](#version-8) · [官方目录中的同名嵌套副本](#version-14)
@@ -37,6 +39,9 @@
 | `code/src/predict.py` | [code/src/predict.py](code/src/predict.py) |
 | `code/src/train.py` | [code/src/train.py](code/src/train.py) |
 | `code/src/utils.py` | [code/src/utils.py](code/src/utils.py) |
+| `code/src/event_overlay_model.py` | [code/src/event_overlay_model.py](code/src/event_overlay_model.py) |
+| `code/src/tune_stage2.py` | [code/src/tune_stage2.py](code/src/tune_stage2.py) |
+| `code/src/tune_stage2_conservative.py` | [code/src/tune_stage2_conservative.py](code/src/tune_stage2_conservative.py) |
 | `data/split_train_test.py` | [code/src/scripts/split_train_test.py](code/src/scripts/split_train_test.py) |
 | `get_stock_data_tushare.py` | [code/src/scripts/get_stock_data_tushare.py](code/src/scripts/get_stock_data_tushare.py) · 改用同项目的环境变量原行 |
 | `historical_backtest_external.py` | [historical_backtest_external.py](historical_backtest_external.py) · 本地盘符改为相对目录 |
@@ -93,10 +98,10 @@
 | `code/src/data_provider.py` | [code/src/data_provider.py](code/src/data_provider.py) |
 | `code/src/device_utils.py` | [code/src/device_utils.py](code/src/device_utils.py) |
 | `code/src/feature_scaler.py` | [code/src/feature_scaler.py](code/src/feature_scaler.py) |
-| `code/src/improved_pipeline.py` | [code/src/improved_pipeline.py](code/src/improved_pipeline.py) |
-| `code/src/model.py` | [code/src/model.py](code/src/model.py) |
-| `code/src/predict.py` | [code/src/predict.py](code/src/predict.py) |
-| `code/src/train.py` | [code/src/train.py](code/src/train.py) |
+| `code/src/improved_pipeline.py` | [code/src/improved_pipeline.py](code/src/transformer_master/improved_pipeline.py) |
+| `code/src/model.py` | [code/src/model.py](code/src/transformer_master/model.py) |
+| `code/src/predict.py` | [code/src/predict.py](code/src/transformer_master/predict.py) |
+| `code/src/train.py` | [code/src/train.py](code/src/transformer_master/train.py) |
 | `code/src/utils.py` | [code/src/utils.py](code/src/utils.py) |
 | `data/split_train_test.py` | [code/src/scripts/split_train_test_transformer_master.py](code/src/scripts/split_train_test_transformer_master.py) |
 | `get_stock_data_tushare.py` | [code/src/scripts/get_stock_data_tushare_transformer_master.py](code/src/scripts/get_stock_data_tushare_transformer_master.py) |
@@ -124,7 +129,7 @@
 | `code2/src/device_utils.py` | [code/src/device_utils.py](code/src/device_utils.py) |
 | `code2/src/feature_scaler.py` | [code/src/feature_scaler.py](code/src/feature_scaler.py) |
 | `code2/src/improved_pipeline.py` | [code/src/transformer_code2/improved_pipeline.py](code/src/transformer_code2/improved_pipeline.py) |
-| `code2/src/model.py` | [code/src/model.py](code/src/model.py) |
+| `code2/src/model.py` | [code/src/model.py](code/src/transformer_master/model.py) |
 | `code2/src/predict.py` | [code/src/transformer_code2/predict.py](code/src/transformer_code2/predict.py) |
 | `code2/src/train.py` | [code/src/transformer_code2/train.py](code/src/transformer_code2/train.py) |
 | `code2/src/utils.py` | [code/src/utils.py](code/src/utils.py) |

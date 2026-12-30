@@ -86,7 +86,9 @@ def main() -> None:
 	test_start = _to_timestamp(args.test_start, "--test-start")
 	test_end = _to_timestamp(args.test_end, "--test-end")
 
-	df = pd.read_csv(input_path)
+	if not (train_start <= train_end < test_start <= test_end):
+		raise ValueError("日期区间必须有效，且训练结束日期严格早于测试开始日期")
+	df = pd.read_csv(input_path, dtype={"股票代码": "string"})
 	_validate_columns(df)
 
 	df["日期"] = pd.to_datetime(df["日期"], errors="coerce")

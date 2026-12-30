@@ -119,48 +119,48 @@ class WeightedRankingLoss(nn.Module):
 
     def listwise_loss(self, y_pred, y_true, weights):
         """加权的Listwise损失 (KL散度 + Cross Entropy)"""
-        
+
         pred_probs = F.softmax(y_pred / self.temperature, dim=1)
-        
+
         # 1. 使用 Min-Max 缩放将 y_true (排名绝对数值) 严格限制在 [0, 1] 之间
         y_true_min = y_true.min(dim=1, keepdim=True)[0]
         y_true_max = y_true.max(dim=1, keepdim=True)[0]
         y_true_normalized = (y_true - y_true_min) / (y_true_max - y_true_min + 1e-5)
-        
+
         # 2. 修正点：将归一化后的 y_true_normalized 传给 Softmax
         target_probs = F.softmax(y_true_normalized / self.temperature, dim=1)
 
         # 加权 Cross Entropy
         weighted_ce = -(target_probs * torch.log(pred_probs + 1e-12) * weights)
         ce_loss = (weighted_ce.sum(dim=1) / (weights.sum(dim=1) + 1e-12)).mean()
-        
+
         return ce_loss
 
     def pairwise_loss(self, y_pred, y_true, weights):
         """加权的Pairwise损失"""
         batch_size, num_items = y_pred.size()
-        
+
         pred_diff = y_pred.unsqueeze(2) - y_pred.unsqueeze(1)
         true_diff = y_true.unsqueeze(2) - y_true.unsqueeze(1)
-        
+
         # 只考虑真实标签不同的项目对
         mask = (true_diff != 0).float()
-        
+
         # 创建权重矩阵
         # 如果一对(i, j)中，i或j是关键样本，则权重更高
         weight_matrix = weights.unsqueeze(2) + weights.unsqueeze(1)
         # weight_matrix = torch.where(weight_matrix > 2.0, self.weight_factor, 1.0)
-        
+
         pairwise_loss = torch.sigmoid(-pred_diff * torch.sign(true_diff))
-        
+
         # 应用mask和权重
         weighted_loss = pairwise_loss * mask * weight_matrix
-        
+
         num_pairs = mask.sum(dim=[1, 2]).clamp(min=1)
         loss = (weighted_loss.sum(dim=[1, 2]) / num_pairs).mean()
-        
+
         return loss
-        
+
     def forward(self, y_pred, y_true):
         """
         y_pred: [batch, num_items]
@@ -171,19 +171,19 @@ class WeightedRankingLoss(nn.Module):
 
         # 1. 识别 top-k 的样本
         _, top_indices = torch.topk(y_true, k, dim=1)
-        
+
         # 2. 创建权重向量
         weights = torch.full_like(y_true, fill_value=self.base_weight)
         for i in range(batch_size):
             weights[i, top_indices[i]] = self.weight_factor
-            
+
         # 3. 计算加权损失
         listwise = self.listwise_loss(y_pred, y_true, weights)
         pairwise = self.pairwise_loss(y_pred, y_true, weights)
-        
+
         # 组合两种损失
         total_loss = listwise + self.pairwise_weight * pairwise
-        
+
         return total_loss
 
 
@@ -243,7 +243,7 @@ class MultiTaskTopKLoss(nn.Module):
 def calculate_ranking_metrics(y_pred, y_true, masks, k=5):
     """计算新的评估指标：Top 5 收益之和，以及与理论最高值和随机值的比值"""
     batch_size = y_pred.size(0)
-    
+
     # Metrics accumulators
     pred_return_sum_list = []
     max_return_sum_list = []
@@ -251,56 +251,56 @@ def calculate_ranking_metrics(y_pred, y_true, masks, k=5):
     ratio_pred_list = []
     ratio_random_list = []
     final_score_list = []
-    
+
     for i in range(batch_size):
         mask = masks[i]
         valid_indices = mask.nonzero().squeeze()
-        
+
         if valid_indices.numel() < k:
             continue
-            
+
         valid_pred = y_pred[i][valid_indices]
         valid_true = y_true[i][valid_indices] # This is the 5-day return
-        
+
         # 1. Predicted Top 5
         _, pred_indices = torch.topk(valid_pred, k)
         pred_top_returns = valid_true[pred_indices]
         pred_return_sum = pred_top_returns.sum().item()
-        
+
         # 2. True Top 5 (Theoretical Max)
         _, true_indices = torch.topk(valid_true, k)
         true_top_returns = valid_true[true_indices]
         max_return_sum = true_top_returns.sum().item()
-        
+
         # 3. Random 5 (Expected Value)
         # Expected sum = 5 * mean(all valid returns)
         random_return_sum = k * valid_true.mean().item()
-        
+
         # 计算每个样本的比例与稳定化 final_score
         ratio_pred = pred_return_sum / (max_return_sum + 1e-12) if abs(max_return_sum) > 1e-9 else 0.0
         ratio_random = random_return_sum / (max_return_sum + 1e-12) if abs(max_return_sum) > 1e-9 else 0.0
         denominator = max_return_sum - random_return_sum
         final_score = (pred_return_sum - random_return_sum) / (denominator + 1e-12) if abs(denominator) > 1e-6 else 0.0
-        
+
         pred_return_sum_list.append(pred_return_sum)
         max_return_sum_list.append(max_return_sum)
         random_return_sum_list.append(random_return_sum)
         ratio_pred_list.append(ratio_pred)
         ratio_random_list.append(ratio_random)
         final_score_list.append(final_score)
-        
+
     metrics = {
         'pred_return_sum': np.mean(pred_return_sum_list) if pred_return_sum_list else 0.0,
         'max_return_sum': np.mean(max_return_sum_list) if max_return_sum_list else 0.0,
         'random_return_sum': np.mean(random_return_sum_list) if random_return_sum_list else 0.0,
     }
     metrics['submission_score'] = metrics['pred_return_sum'] / k
-    
+
     # 比值用逐样本均值，降低极端日影响
     metrics['ratio_pred'] = np.mean(ratio_pred_list) if ratio_pred_list else 0.0
     metrics['ratio_random'] = np.mean(ratio_random_list) if ratio_random_list else 0.0
     metrics['final_score'] = np.mean(final_score_list) if final_score_list else 0.0
-    
+
     return metrics
 
 class RankingDataset(torch.utils.data.Dataset):
@@ -310,10 +310,10 @@ class RankingDataset(torch.utils.data.Dataset):
         self.targets = targets
         self.relevance_scores = relevance_scores
         self.stock_indices = stock_indices
-    
+
     def __len__(self):
         return len(self.sequences)
-    
+
     def __getitem__(self, idx):
         return {
             'sequences': torch.FloatTensor(self.sequences[idx]),  # [num_stocks, seq_len, features]
@@ -328,22 +328,22 @@ def collate_fn(batch):
     targets = [item['targets'] for item in batch]
     relevance = [item['relevance'] for item in batch]
     stock_indices = [item['stock_indices'] for item in batch]
-    
+
     # 找到最大股票数量
     max_stocks = max(seq.size(0) for seq in sequences)
-    
+
     # Padding到相同长度
     padded_sequences = []
     padded_targets = []
     padded_relevance = []
     padded_stock_indices = []
     masks = []
-    
+
     for seq, tgt, rel, stock_idx in zip(sequences, targets, relevance, stock_indices):
         num_stocks = seq.size(0)
         seq_len = seq.size(1)
         feature_dim = seq.size(2)
-        
+
         # 创建padding
         if num_stocks < max_stocks:
             pad_size = max_stocks - num_stocks
@@ -351,22 +351,22 @@ def collate_fn(batch):
             tgt_pad = torch.zeros(pad_size)
             rel_pad = torch.zeros(pad_size, dtype=torch.long)
             stock_pad = torch.full((pad_size,), -1, dtype=torch.long)
-            
+
             seq = torch.cat([seq, seq_pad], dim=0)
             tgt = torch.cat([tgt, tgt_pad], dim=0)
             rel = torch.cat([rel, rel_pad], dim=0)
             stock_idx = torch.cat([stock_idx, stock_pad], dim=0)
-        
+
         # 创建mask标记有效位置
         mask = torch.ones(max_stocks)
         mask[num_stocks:] = 0
-        
+
         padded_sequences.append(seq)
         padded_targets.append(tgt)
         padded_relevance.append(rel)
         padded_stock_indices.append(stock_idx)
         masks.append(mask)
-    
+
     return {
         'sequences': torch.stack(padded_sequences),      # [batch, max_stocks, seq_len, features]
         'targets': torch.stack(padded_targets),          # [batch, max_stocks]
@@ -397,6 +397,21 @@ def make_model_output_dir(sequence_length, seed=None):
     return os.path.join(config.get('output_root', './model'), name)
 
 
+def parse_int_list(value):
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple)):
+        return [int(v) for v in value]
+    return [int(part.strip()) for part in str(value).split(',') if part.strip()]
+
+
+def ensemble_manifest_path():
+    return config.get(
+        'ensemble_manifest_path',
+        os.path.join(config.get('output_root', './model'), 'ensemble_summary.json'),
+    )
+
+
 def configure_training_run(sequence_length=None, seed=None, ensemble_member=False):
     if sequence_length is not None:
         config['sequence_length'] = sequence_length
@@ -414,51 +429,51 @@ def train_ranking_model(model, dataloader, criterion, optimizer, device, epoch, 
     total_metrics = {}
     local_step = 0
     non_blocking = device.type == 'cuda'
-    
+
     for batch in tqdm(dataloader, desc=f"Training Epoch {epoch+1}"):
         sequences = batch['sequences'].to(device, non_blocking=non_blocking)    # [batch, max_stocks, seq_len, features]
         targets = batch['targets'].to(device, non_blocking=non_blocking)        # [batch, max_stocks] 真实涨跌幅
         relevance = batch['relevance'].to(device, non_blocking=non_blocking)    # [batch, max_stocks] 预处理的相关性得分
         stock_indices = batch['stock_indices'].to(device, non_blocking=non_blocking)
         masks = batch['masks'].to(device, non_blocking=non_blocking)            # [batch, max_stocks] 有效位置mask
-        
+
         optimizer.zero_grad(set_to_none=True)
-        
+
         with autocast_context(device, use_amp):
             # 模型预测
             outputs = model(sequences, stock_indices, return_dict=True)
             rank_outputs = outputs['rank']
             return_outputs = outputs['return']
             top_outputs = outputs['top']
-            
+
             # 应用mask，只考虑有效股票
             masked_outputs = rank_outputs * masks + (1 - masks) * (-1e9)  # 无效位置设为很小的值
             masked_targets = targets * masks
             masked_relevance = relevance.float() * masks  # 使用预处理好的相关性得分
-            
+
             # 计算损失（只对有效股票计算）
             batch_loss = None
             batch_components = {}
             batch_component_count = 0
             batch_size = sequences.size(0)
-            
+
             for i in range(batch_size):
                 mask = masks[i]
                 valid_indices = mask.nonzero().squeeze()
-                
+
                 if valid_indices.numel() == 0:
                     continue
-                    
+
                 if valid_indices.dim() == 0:
                     valid_indices = valid_indices.unsqueeze(0)
-                
+
                 # 获取有效股票的预测值和预处理好的相关性得分
                 valid_pred = masked_outputs[i][valid_indices]
                 valid_relevance = masked_relevance[i][valid_indices]
                 valid_return_pred = return_outputs[i][valid_indices]
                 valid_return_target = targets[i][valid_indices]
                 valid_top_logit = top_outputs[i][valid_indices]
-                
+
                 if len(valid_pred) > 1:
                     # 直接使用预处理好的相关性得分，无需重新计算
                     loss, components = criterion(
@@ -472,7 +487,7 @@ def train_ranking_model(model, dataloader, criterion, optimizer, device, epoch, 
                     for name, value in components.items():
                         batch_components[name] = batch_components.get(name, 0.0) + value.item()
                     batch_component_count += 1
-        
+
         #if batch_loss is not None:
         #    batch_loss = batch_loss / batch_size
         if batch_loss is not None and batch_component_count > 0:
@@ -494,9 +509,9 @@ def train_ranking_model(model, dataloader, criterion, optimizer, device, epoch, 
                     if writer:
                         writer.add_scalar('train/grad_norm', grad_norm, global_step=epoch*len(dataloader)+local_step)
                 optimizer.step()
-            
+
             total_loss += batch_loss.item()
-            
+
             # 计算评估指标
             with torch.no_grad():
                 metrics = calculate_ranking_metrics(masked_outputs, masked_targets, masks, k=5)
@@ -504,7 +519,7 @@ def train_ranking_model(model, dataloader, criterion, optimizer, device, epoch, 
                     if k not in total_metrics:
                         total_metrics[k] = 0
                     total_metrics[k] += v
-            
+
             local_step += 1
             if writer:
                 writer.add_scalar('train/loss', batch_loss.item(), global_step=epoch*len(dataloader)+local_step)
@@ -517,12 +532,12 @@ def train_ranking_model(model, dataloader, criterion, optimizer, device, epoch, 
                         )
                 for k, v in metrics.items():
                     writer.add_scalar(f'train/{k}', v, global_step=epoch*len(dataloader)+local_step)
-    
+
     # 计算平均指标
     if local_step > 0:
         for k in total_metrics:
             total_metrics[k] /= local_step
-    
+
     return total_loss / len(dataloader) if len(dataloader) > 0 else 0, total_metrics
 
 def evaluate_ranking_model(model, dataloader, criterion, device, writer, epoch, use_amp=False):
@@ -531,7 +546,7 @@ def evaluate_ranking_model(model, dataloader, criterion, device, writer, epoch, 
     total_metrics = {}
     num_batches = 0
     non_blocking = device.type == 'cuda'
-    
+
     with torch.no_grad():
         for batch in tqdm(dataloader, desc=f"Evaluating Epoch {epoch+1}"):
             sequences = batch['sequences'].to(device, non_blocking=non_blocking)
@@ -539,39 +554,39 @@ def evaluate_ranking_model(model, dataloader, criterion, device, writer, epoch, 
             relevance = batch['relevance'].to(device, non_blocking=non_blocking)
             stock_indices = batch['stock_indices'].to(device, non_blocking=non_blocking)
             masks = batch['masks'].to(device, non_blocking=non_blocking)
-            
+
             with autocast_context(device, use_amp):
                 # 模型预测
                 outputs = model(sequences, stock_indices, return_dict=True)
                 rank_outputs = outputs['rank']
                 return_outputs = outputs['return']
                 top_outputs = outputs['top']
-                
+
                 # 应用mask
                 masked_outputs = rank_outputs * masks + (1 - masks) * (-1e9)
                 masked_targets = targets * masks
                 masked_relevance = relevance.float() * masks
-                
+
                 # 计算损失
                 batch_loss = None
                 batch_size = sequences.size(0)
-                
+
                 for i in range(batch_size):
                     mask = masks[i]
                     valid_indices = mask.nonzero().squeeze()
-                    
+
                     if valid_indices.numel() == 0:
                         continue
-                        
+
                     if valid_indices.dim() == 0:
                         valid_indices = valid_indices.unsqueeze(0)
-                    
+
                     valid_pred = masked_outputs[i][valid_indices]
                     valid_true = targets[i][valid_indices]
                     valid_relevance = masked_relevance[i][valid_indices]
                     valid_return_pred = return_outputs[i][valid_indices]
                     valid_top_logit = top_outputs[i][valid_indices]
-                    
+
                     if len(valid_pred) > 1:
                         loss, _ = criterion(
                             valid_pred.unsqueeze(0),
@@ -581,30 +596,30 @@ def evaluate_ranking_model(model, dataloader, criterion, device, writer, epoch, 
                             valid_top_logit,
                         )
                         batch_loss = batch_loss + loss if batch_loss is not None else loss
-            
+
             if batch_loss is not None:
                 batch_loss = batch_loss / batch_size
                 total_loss += batch_loss.item()
-            
+
             # 计算评估指标
             metrics = calculate_ranking_metrics(masked_outputs, masked_targets, masks, k=5)
             for k, v in metrics.items():
                 if k not in total_metrics:
                     total_metrics[k] = 0
                 total_metrics[k] += v
-            
+
             num_batches += 1
-    
+
     # 计算平均指标
     avg_loss = total_loss / num_batches if num_batches > 0 else 0
     for k in total_metrics:
         total_metrics[k] /= num_batches
-    
+
     if writer:
         writer.add_scalar('eval/loss', avg_loss, global_step=epoch)
         for k, v in total_metrics.items():
             writer.add_scalar(f'eval/{k}', v, global_step=epoch)
-    
+
     return avg_loss, total_metrics
 
 
@@ -613,43 +628,43 @@ def predict_top_stocks(model, data, features, sequence_length, scaler, stockid2i
     预测某一天涨幅前top_k的股票
     """
     model.eval()
-    
+
     # 获取最后一天的数据作为预测基础
     latest_date = data['日期'].max()
-    
+
     # 准备预测数据
     day_sequences = []
     day_stock_codes = []
     day_stock_indices = []
-    
+
     for stock_code in data['股票代码'].unique():
         # 获取该股票历史sequence_length天的数据
         stock_history = data[
-            (data['股票代码'] == stock_code) & 
+            (data['股票代码'] == stock_code) &
             (data['日期'] <= latest_date)
         ].sort_values('日期').tail(sequence_length)
-        
+
         if len(stock_history) == sequence_length:
             seq = stock_history[features].values
             day_sequences.append(seq)
             day_stock_codes.append(stock_code)
             day_stock_indices.append(stockid2idx[stock_code])
-    
+
     if len(day_sequences) == 0:
         return []
-    
+
     # 转换为tensor
     sequences = torch.FloatTensor(np.array(day_sequences)).unsqueeze(0).to(device)  # [1, num_stocks, seq_len, features]
     stock_indices = torch.LongTensor(day_stock_indices).unsqueeze(0).to(device)
-    
+
     with torch.no_grad():
         # 模型预测
         outputs = model(sequences, stock_indices)  # [1, num_stocks]
         scores = outputs.squeeze().cpu().numpy()  # [num_stocks]
-        
+
         # 获取排名前top_k的股票
         top_indices = np.argsort(scores)[::-1][:top_k]
-        
+
         top_stocks = []
         for idx in top_indices:
             top_stocks.append({
@@ -657,7 +672,7 @@ def predict_top_stocks(model, data, features, sequence_length, scaler, stockid2i
                 'predicted_score': scores[idx],
                 'rank': len(top_stocks) + 1
             })
-    
+
     return top_stocks
 
 def save_predictions(top_stocks, output_path):
@@ -669,7 +684,7 @@ def save_predictions(top_stocks, output_path):
             '股票代码': stock['stock_code'],
             '预测分数': stock['predicted_score']
         })
-    
+
     df = pd.DataFrame(results)
     df.to_csv(output_path, index=False, encoding='utf-8')
     print(f"预测结果已保存到: {output_path}")
@@ -722,21 +737,21 @@ def main(sequence_length=None, seed=None, ensemble_member=False):
     use_amp = amp_enabled(config, device)
     grad_scaler = make_grad_scaler(use_amp)
     print(f"AMP enabled: {use_amp}")
-    
+
     # 1. 数据加载
     data_file = os.path.join(data_path, 'train.csv')
     full_df = pd.read_csv(data_file)
     train_df, val_df, val_start = split_train_val_by_last_month(full_df, config['sequence_length'])
-    
+
     # 获取所有股票ID，建立映射
     all_stock_ids = full_df['股票代码'].unique()
     stockid2idx = {sid: idx for idx, sid in enumerate(sorted(all_stock_ids))}
     num_stocks = len(stockid2idx)
-    
+
     # 2. 特征工程与预处理
     train_data, features = preprocess_data(train_df, is_train=True, stockid2idx=stockid2idx)
     val_data, _ = preprocess_val_data(val_df, stockid2idx=stockid2idx)
-    
+
     # 3. 标准化
     #sklearn 的 StandardScaler 全局缩放逻辑，直接替换为下方基于 '日期' 分组的单日横截面标准差缩放代码。
     #scaler = StandardScaler()
@@ -759,7 +774,7 @@ def main(sequence_length=None, seed=None, ensemble_member=False):
     train_data = feature_scaler.fit_transform(train_data, features)
     val_data = feature_scaler.transform(val_data, features)
     joblib.dump(feature_scaler, os.path.join(output_dir, 'scaler.pkl'))
-    
+
     # 4. 创建排序数据集
     train_sequences, train_targets, train_relevance, train_stock_indices = create_ranking_dataset_vectorized(
         train_data,
@@ -777,35 +792,35 @@ def main(sequence_length=None, seed=None, ensemble_member=False):
 
     print(f"训练集样本数: {len(train_sequences)}")
     print(f"验证集样本数: {len(val_sequences)}")
-    
+
     # 5. 创建排序数据集和数据加载器
     train_dataset = RankingDataset(train_sequences, train_targets, train_relevance, train_stock_indices)
     val_dataset = RankingDataset(val_sequences, val_targets, val_relevance, val_stock_indices)
     dataloader_num_workers = resolve_dataloader_num_workers()
-    
+
     train_loader = DataLoader(
-        train_dataset, 
-        batch_size=config['batch_size'], 
-        shuffle=True, 
+        train_dataset,
+        batch_size=config['batch_size'],
+        shuffle=True,
         collate_fn=collate_fn,
         num_workers=dataloader_num_workers,
         pin_memory=config.get('pin_memory', device.type == 'cuda')
     )
-    
+
     val_loader = DataLoader(
-        val_dataset, 
-        batch_size=config['batch_size'], 
-        shuffle=False, 
+        val_dataset,
+        batch_size=config['batch_size'],
+        shuffle=False,
         collate_fn=collate_fn,
         num_workers=dataloader_num_workers,
         pin_memory=config.get('pin_memory', device.type == 'cuda')
     )
-    
+
     # 6. 模型初始化
     model = StockTransformer(input_dim=len(features), config=config, num_stocks=num_stocks)
     model.to(device)
     print(f"模型参数量: {sum(p.numel() for p in model.parameters() if p.requires_grad)}")
-    
+
     # 7. 损失函数和优化器
     return_clip = compute_return_clip_bounds(
         train_targets,
@@ -833,38 +848,38 @@ def main(sequence_length=None, seed=None, ensemble_member=False):
     )
     optimizer = torch.optim.AdamW(model.parameters(), lr=config['learning_rate'], weight_decay=1e-5)
     scheduler = torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=1.0, end_factor=0.2, total_iters=config['num_epochs'])
-    
+
     # 8. 排序模型训练
     if is_train:
         best_score = -float('inf')
         best_epoch = -1
-        
+
         for epoch in range(config['num_epochs']):
             print(f"\n=== Epoch {epoch+1}/{config['num_epochs']} ===")
-            
+
             # 训练
             train_loss, train_metrics = train_ranking_model(
                 model, train_loader, criterion, optimizer, device, epoch, writer, grad_scaler, use_amp
             )
-            
+
             print(f"Train Loss: {train_loss:.4f}")
             for k, v in train_metrics.items():
                 print(f"Train {k}: {v:.4f}")
-            
+
             # 验证
             eval_loss, eval_metrics = evaluate_ranking_model(
                 model, val_loader, criterion, device, writer, epoch, use_amp
             )
-            
+
             print(f"Eval Loss: {eval_loss:.4f}")
             for k, v in eval_metrics.items():
                 print(f"Eval {k}: {v:.4f}")
-            
+
             # 学习率调度
             scheduler.step()
             if writer:
                 writer.add_scalar('train/learning_rate', scheduler.get_last_lr()[0], global_step=epoch)
-            
+
 
             selection_metric = config.get('selection_metric', 'submission_score')
             current_score = eval_metrics.get(selection_metric, eval_metrics.get('final_score', 0.0))
@@ -893,28 +908,65 @@ def run_ensemble_training():
         for seed in config.get('ensemble_seeds', [config.get('seed', 42)]):
             print(f"\n########## Training ensemble member: L={sequence_length}, seed={seed} ##########")
             best_score = main(sequence_length=sequence_length, seed=seed, ensemble_member=True)
+            output_dir = config['output_dir']
             results.append({
                 'sequence_length': sequence_length,
                 'seed': seed,
                 'best_score': best_score,
-                'output_dir': config['output_dir'],
+                'output_dir': output_dir,
+                'model_dir': output_dir,
+                'available': os.path.exists(os.path.join(output_dir, 'best_model.pth')),
             })
 
     output_root = config.get('output_root', './model')
     os.makedirs(output_root, exist_ok=True)
-    summary_path = os.path.join(output_root, 'ensemble_summary.json')
+    summary_path = ensemble_manifest_path()
+    os.makedirs(os.path.dirname(summary_path), exist_ok=True)
     with open(summary_path, 'w', encoding='utf-8') as f:
-        json.dump(results, f, indent=4, ensure_ascii=False)
+        json.dump(
+            {
+                'feature_num': config.get('feature_num'),
+                'sequence_lengths': list(config.get('ensemble_sequence_lengths', [])),
+                'seeds': list(config.get('ensemble_seeds', [])),
+                'score_method': config.get('ensemble_score_method'),
+                'members': results,
+            },
+            f,
+            indent=4,
+            ensure_ascii=False,
+        )
     print(f"\nEnsemble training summary saved to: {summary_path}")
     return results
 
 
 def parse_args():
-    return argparse.Namespace(
-        sequence_length=None,
-        seed=None,
-        ensemble=bool(config.get('train_ensemble', False)),
+    parser = argparse.ArgumentParser(description='Train Stage1 Transformer ranker or a multi-window/multi-seed ensemble.')
+    parser.add_argument('--ensemble', action='store_true', default=bool(config.get('train_ensemble', False)))
+    parser.add_argument('--single', action='store_true', help='Train only one model even when train_ensemble=True in config.')
+    parser.add_argument('--sequence-length', type=int, default=None)
+    parser.add_argument('--seed', type=int, default=None)
+    parser.add_argument(
+        '--sequence-lengths',
+        type=str,
+        default=None,
+        help='Comma-separated sequence lengths for ensemble training, e.g. 20,40,60.',
     )
+    parser.add_argument(
+        '--seeds',
+        type=str,
+        default=None,
+        help='Comma-separated seeds for ensemble training, e.g. 42,2024,3407.',
+    )
+    args = parser.parse_args()
+    if args.single:
+        args.ensemble = False
+    sequence_lengths = parse_int_list(args.sequence_lengths)
+    if sequence_lengths:
+        config['ensemble_sequence_lengths'] = sequence_lengths
+    seeds = parse_int_list(args.seeds)
+    if seeds:
+        config['ensemble_seeds'] = seeds
+    return args
 
 if __name__ == "__main__":
     mp.set_start_method('spawn', force=True)

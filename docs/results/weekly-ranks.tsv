@@ -1,0 +1,91 @@
+candidate_size	feature_mode	temperature	blend	2026-06-08_run	2026-06-08_status	2026-06-08_score	2026-06-08_rank	2026-06-08_failure_reason	2026-06-15_run	2026-06-15_status	2026-06-15_score	2026-06-15_rank	2026-06-15_failure_reason
+150	engineered_plus_stage1	0.03	default	P1-10	ok	-0.0320570738066755	52		P1-10	ok	0.1337710051480784	22	
+150	engineered_plus_stage1	0.03	rank_focused	P2-7	ok	-0.0215624706389657	51		P2-7	ok	0.1548559984180379	7	
+150	engineered_plus_stage1	0.03	return_focused	P3-7	ok	0.0398451907220288	16		P3-7	ok	0.108046686146202	47	
+150	engineered_plus_stage1	0.05	default	P1-11	ok	-0.032397159378636	53		P1-11	ok	0.1337710051480784	22	
+150	engineered_plus_stage1	0.05	rank_focused	P2-8	ok	-0.0102488152828621	48		P2-8	ok	0.1548262274633398	8	
+150	engineered_plus_stage1	0.05	return_focused	P3-8	ok	0.0398451907220288	16		P3-8	ok	0.108046686146202	47	
+150	engineered_plus_stage1	0.08	default	P1-12	ok	-0.0376813948187835	57		P1-12	ok	0.1337710051480784	22	
+150	engineered_plus_stage1	0.08	rank_focused	P2-9	ok	-0.0109224638311763	49		P2-9	ok	0.1543152674653262	9	
+150	engineered_plus_stage1	0.08	return_focused	P3-9	ok	0.0398451907220288	16		P3-9	ok	0.108046686146202	47	
+150	lean_stage1_raw	0.03	default	P1-1	ok	0.0203110251223356	32		P1-1	ok	0.1628011767244609	1	
+150	lean_stage1_raw	0.03	rank_focused	P2-1	ok	-0.0364460092934564	54		P2-1	ok	0.0831495259016119	61	
+150	lean_stage1_raw	0.03	return_focused	P3-1	ok	0.0199133677729646	35		P3-1	ok	0.1282353915341871	31	
+150	lean_stage1_raw	0.05	default	P1-2	ok	0.0203110251223356	32		P1-2	ok	0.1628011767244609	1	
+150	lean_stage1_raw	0.05	rank_focused	P2-2	ok	-0.0364460092934564	54		P2-2	ok	0.0831495259016119	61	
+150	lean_stage1_raw	0.05	return_focused	P3-2	ok	0.0199133677729646	35		P3-2	ok	0.1282353915341871	31	
+150	lean_stage1_raw	0.08	default	P1-3	ok	0.0203110251223356	32		P1-3	ok	0.1628011767244609	1	
+150	lean_stage1_raw	0.08	rank_focused	P2-3	ok	-0.0364460092934564	54		P2-3	ok	0.0831495259016119	61	
+150	lean_stage1_raw	0.08	return_focused	P3-3	rescored_after_weight_normalization	0.0290531771170888	25		P3-3	ok	0.1282353915341871	31	
+150	raw_only	0.03	default	P1-7	ok	0.053996033349624	4		P1-7	ok	0.1241590861544827	34	
+150	raw_only	0.05	default	P1-8	ok	0.053996033349624	4		P1-8	ok	0.1241590861544827	34	
+150	raw_only	0.08	default	P1-9	ok	0.053996033349624	4		P1-9	ok	0.1241590861544827	34	
+150	stage1_only	0.03	default	P1-4	failed			feature_construction_failed_truncated_trace	P1-4	failed			feature_construction_failed_truncated_trace
+150	stage1_only	0.03	rank_focused	P2-4	failed			feature_construction_failed_truncated_trace	P2-4	failed			feature_construction_failed_truncated_trace
+150	stage1_only	0.03	return_focused	P3-4	failed			feature_construction_failed_truncated_trace	P3-4	failed			feature_construction_failed_truncated_trace
+150	stage1_only	0.05	default	P1-5	failed			feature_construction_failed_truncated_trace	P1-5	failed			feature_construction_failed_truncated_trace
+150	stage1_only	0.05	rank_focused	P2-5	failed			feature_construction_failed_truncated_trace	P2-5	failed			feature_construction_failed_truncated_trace
+150	stage1_only	0.05	return_focused	P3-5	failed			feature_construction_failed_truncated_trace	P3-5	failed			feature_construction_failed_truncated_trace
+150	stage1_only	0.08	default	P1-6	failed			feature_construction_failed_truncated_trace	P1-6	failed			feature_construction_failed_truncated_trace
+150	stage1_only	0.08	rank_focused	P2-6	failed			feature_construction_failed_truncated_trace	P2-6	failed			feature_construction_failed_truncated_trace
+150	stage1_only	0.08	return_focused	P3-6	failed			feature_construction_failed_truncated_trace	P3-6	failed			feature_construction_failed_truncated_trace
+200	engineered_plus_stage1	0.03	default	P1-22	ok	0.0516304259559582	7		P1-22	ok	0.1294083276413338	28	
+200	engineered_plus_stage1	0.03	rank_focused	P2-16	ok	0.0052195879812099	43		P2-16	ok	0.1357810608156418	19	
+200	engineered_plus_stage1	0.03	return_focused	P3-16	ok	0.0609564421545627	1		P3-16	ok	0.1080466579445666	50	
+200	engineered_plus_stage1	0.05	default	P1-23	ok	0.0496160754712153	8		P1-23	ok	0.1294083276413338	28	
+200	engineered_plus_stage1	0.05	rank_focused	P2-17	ok	0.0086390280252161	41		P2-17	ok	0.1357810608156418	19	
+200	engineered_plus_stage1	0.05	return_focused	P3-17	ok	0.0609564421545627	1		P3-17	ok	0.1080466579445666	50	
+200	engineered_plus_stage1	0.08	default	P1-24	ok	0.0405199407708784	15		P1-24	ok	0.1294083276413338	28	
+200	engineered_plus_stage1	0.08	rank_focused	P2-18	ok	0.0086390280252161	41		P2-18	ok	0.1357810608156418	19	
+200	engineered_plus_stage1	0.08	return_focused	P3-18	ok	0.0609564421545627	1		P3-18	ok	0.1080466579445666	50	
+200	lean_stage1_raw	0.03	default	P1-13	ok	0.0211721815434342	29		P1-13	ok	0.1375733019238507	10	
+200	lean_stage1_raw	0.03	rank_focused	P2-10	ok	-0.0406885757219232	58		P2-10	ok	0.1150158336543206	40	
+200	lean_stage1_raw	0.03	return_focused	P3-10	ok	0.0039732847047876	44		P3-10	ok	0.1223657673544362	37	
+200	lean_stage1_raw	0.05	default	P1-14	ok	0.0211721815434342	29		P1-14	ok	0.1375733019238507	10	
+200	lean_stage1_raw	0.05	rank_focused	P2-11	ok	-0.0406885757219232	58		P2-11	ok	0.1150158336543206	40	
+200	lean_stage1_raw	0.05	return_focused	P3-11	ok	0.0039732847047876	44		P3-11	ok	0.1223657673544362	37	
+200	lean_stage1_raw	0.08	default	P1-15	ok	0.0211721815434342	29		P1-15	ok	0.1375733019238507	10	
+200	lean_stage1_raw	0.08	rank_focused	P2-12	ok	-0.0406885757219232	58		P2-12	ok	0.1150158336543206	40	
+200	lean_stage1_raw	0.08	return_focused	P3-12	ok	-0.0005551453739428	46		P3-12	ok	0.1223657673544362	37	
+200	raw_only	0.03	default	P1-19	ok	0.0452615369977294	12		P1-19	ok	0.1370082785131244	13	
+200	raw_only	0.05	default	P1-20	ok	0.0452615369977294	12		P1-20	ok	0.1370082785131244	13	
+200	raw_only	0.08	default	P1-21	ok	0.0452615369977294	12		P1-21	ok	0.1370082785131244	13	
+200	stage1_only	0.03	default	P1-16	failed			feature_construction_failed_truncated_trace	P1-16	failed			feature_construction_failed_truncated_trace
+200	stage1_only	0.03	rank_focused	P2-13	failed			feature_construction_failed_truncated_trace	P2-13	failed			feature_construction_failed_truncated_trace
+200	stage1_only	0.03	return_focused	P3-13	failed			feature_construction_failed_truncated_trace	P3-13	failed			feature_construction_failed_truncated_trace
+200	stage1_only	0.05	default	P1-17	failed			feature_construction_failed_truncated_trace	P1-17	failed			feature_construction_failed_truncated_trace
+200	stage1_only	0.05	rank_focused	P2-14	failed			feature_construction_failed_truncated_trace	P2-14	failed			feature_construction_failed_truncated_trace
+200	stage1_only	0.05	return_focused	P3-14	failed			feature_construction_failed_truncated_trace	P3-14	failed			feature_construction_failed_truncated_trace
+200	stage1_only	0.08	default	P1-18	failed			feature_construction_failed_truncated_trace	P1-18	failed			feature_construction_failed_truncated_trace
+200	stage1_only	0.08	rank_focused	P2-15	failed			feature_construction_failed_truncated_trace	P2-15	failed			feature_construction_failed_truncated_trace
+200	stage1_only	0.08	return_focused	P3-15	failed			feature_construction_failed_truncated_trace	P3-15	failed			feature_construction_failed_truncated_trace
+250	engineered_plus_stage1	0.03	default	P1-34	ok	0.0373096866138755	23		P1-34	ok	0.1311214981776839	25	
+250	engineered_plus_stage1	0.03	rank_focused	P2-25	ok	-0.0168703242428969	50		P2-25	ok	0.1112923731048144	46	
+250	engineered_plus_stage1	0.03	return_focused	P3-25	ok	0.0397723631596665	19		P3-25	ok	0.1030079481063455	55	
+250	engineered_plus_stage1	0.05	default	P1-35	ok	0.0373096866138755	23		P1-35	ok	0.1311214981776839	25	
+250	engineered_plus_stage1	0.05	rank_focused	P2-26	ok	-0.0008809690610495	47		P2-26	ok	0.1112923828545613	45	
+250	engineered_plus_stage1	0.05	return_focused	P3-26	ok	0.0397723631596665	19		P3-26	ok	0.1043145906957013	54	
+250	engineered_plus_stage1	0.08	default	P1-36	ok	0.0376092276569157	22		P1-36	ok	0.1311214981776839	25	
+250	engineered_plus_stage1	0.08	rank_focused	P2-27	ok	0.0137188118625648	37		P2-27	ok	0.1112954283769543	44	
+250	engineered_plus_stage1	0.08	return_focused	P3-27	ok	0.0397723631596665	19		P3-27	ok	0.1060815408039674	53	
+250	lean_stage1_raw	0.03	default	P1-25	ok	0.0221002396951851	26		P1-25	ok	0.1561261893090245	4	
+250	lean_stage1_raw	0.03	rank_focused	P2-19	ok	-0.0406885757219232	58		P2-19	ok	0.0859213658118555	59	
+250	lean_stage1_raw	0.03	return_focused	P3-19	ok	0.0126477535155001	38		P3-19	ok	0.1025630588053202	56	
+250	lean_stage1_raw	0.05	default	P1-26	ok	0.0221002396951851	26		P1-26	ok	0.1561261893090245	4	
+250	lean_stage1_raw	0.05	rank_focused	P2-20	ok	-0.0406885757219232	58		P2-20	ok	0.0859213658118555	59	
+250	lean_stage1_raw	0.05	return_focused	P3-20	ok	0.0126477535155001	38		P3-20	ok	0.1025630588053202	56	
+250	lean_stage1_raw	0.08	default	P1-27	ok	0.0221002396951851	26		P1-27	ok	0.1561261893090245	4	
+250	lean_stage1_raw	0.08	rank_focused	P2-21	ok	-0.0406885757219232	58		P2-21	ok	0.1117090498783092	43	
+250	lean_stage1_raw	0.08	return_focused	P3-21	ok	0.0126477535155001	38		P3-21	ok	0.1025630588053202	56	
+250	raw_only	0.03	default	P1-31	ok	0.0471903278076532	9		P1-31	ok	0.1370082785131244	13	
+250	raw_only	0.05	default	P1-32	ok	0.0471903278076532	9		P1-32	ok	0.1370082785131244	13	
+250	raw_only	0.08	default	P1-33	ok	0.0471903278076532	9		P1-33	ok	0.1370082785131244	13	
+250	stage1_only	0.03	default	P1-28	failed			feature_construction_failed_truncated_trace	P1-28	failed			feature_construction_failed_truncated_trace
+250	stage1_only	0.03	rank_focused	P2-22	failed			feature_construction_failed_truncated_trace	P2-22	failed			feature_construction_failed_truncated_trace
+250	stage1_only	0.03	return_focused	P3-22	failed			feature_construction_failed_truncated_trace	P3-22	failed			feature_construction_failed_truncated_trace
+250	stage1_only	0.05	default	P1-29	failed			feature_construction_failed_truncated_trace	P1-29	failed			feature_construction_failed_truncated_trace
+250	stage1_only	0.05	rank_focused	P2-23	failed			feature_construction_failed_truncated_trace	P2-23	failed			feature_construction_failed_truncated_trace
+250	stage1_only	0.05	return_focused	P3-23	failed			feature_construction_failed_truncated_trace	P3-23	failed			feature_construction_failed_truncated_trace
+250	stage1_only	0.08	default	P1-30	failed			feature_construction_failed_truncated_trace	P1-30	failed			feature_construction_failed_truncated_trace
+250	stage1_only	0.08	rank_focused	P2-24	failed			feature_construction_failed_truncated_trace	P2-24	failed			feature_construction_failed_truncated_trace
+250	stage1_only	0.08	return_focused	P3-24	failed			feature_construction_failed_truncated_trace	P3-24	failed			feature_construction_failed_truncated_trace

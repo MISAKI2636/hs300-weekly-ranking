@@ -6,6 +6,7 @@ import math
 import os
 import random
 import sys
+import time
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
@@ -16,6 +17,10 @@ import numpy as np
 import pandas as pd
 from feature_scaler import transform_with_saved_scaler
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+
+if __name__ == "__main__":
+    # Keep joblib artifacts importable outside the script entry point.
+    sys.modules.setdefault("improved_pipeline", sys.modules[__name__])
 
 try:
     from config import config as project_config
@@ -70,6 +75,36 @@ RAW_SECOND_STAGE_FEATURES = PRICE_COLUMNS[2:]
 SECOND_STAGE_FEATURE_MODE = PIPELINE_CONFIG.get("second_stage_feature_mode", "lean_stage1_raw")
 PORTFOLIO_SOFTMAX_TEMPERATURE = PIPELINE_CONFIG.get("portfolio_softmax_temperature", "auto")
 PORTFOLIO_SOFTMAX_MIN_TEMPERATURE = float(PIPELINE_CONFIG.get("portfolio_softmax_min_temperature", 0.05))
+PORTFOLIO_MAX_WEIGHT = float(PIPELINE_CONFIG.get("portfolio_max_weight", 0.35))
+TRAINING_RECENCY_HALF_LIFE = float(PIPELINE_CONFIG.get("training_recency_half_life", 252.0))
+TRAINING_RECENCY_MIN_WEIGHT = float(PIPELINE_CONFIG.get("training_recency_min_weight", 0.20))
+XGBOOST_N_JOBS = int(PIPELINE_CONFIG.get("xgboost_n_jobs", 8))
+STAGE2_MODEL_HEADS = set(PIPELINE_CONFIG.get("stage2_model_heads", ["rank", "gate"]))
+
+# Stationary price/volume relationships generalize better across stocks than
+# absolute prices and amounts, while keeping the feature matrix small enough to
+# retrain weekly on an ordinary laptop.
+COMPACT_ENGINEERED_FEATURES = {
+    "intraday_ret", "open_to_close_ret", "overnight_ret", "close_to_open_ret",
+    "high_low_range", "upper_shadow", "lower_shadow", "true_range", "atr_14",
+    "volume_chg_1", "amount_chg_1", "turnover_chg_1", "price_volume_div_5",
+    "macd_pct", "macd_hist_pct", "rsi_14", "kdj_rsv", "kdj_k", "kdj_d",
+    "kdj_j", "boll_pos", "boll_width", "ret_20_hist_pct", "vol_20_hist_pct",
+    "limit_up_flag", "limit_down_flag", "suspended_like_flag", "low_volume_flag",
+    "extreme_gap_flag", "abnormal_vol_flag", "crowded_leader_score",
+    "leader_laggard_ret_5_spread", "leader_reversal_stress_5",
+    "market_up_leader_down_stress", "relative_strength_20",
+}
+for _window in [5, 10, 20]:
+    COMPACT_ENGINEERED_FEATURES.update({f"close_ret_{_window}", f"open_ret_{_window}"})
+for _window in [10, 20]:
+    COMPACT_ENGINEERED_FEATURES.update(
+        {
+            f"volatility_{_window}", f"realized_vol_{_window}",
+            f"volume_ratio_{_window}", f"amount_ratio_{_window}",
+            f"turnover_mean_{_window}", f"ma_ratio_{_window}", f"bias_{_window}",
+        }
+    )
 
 
 def set_seed(seed: int) -> None:
@@ -104,6 +139,21 @@ def _rolling_apply(
         df.groupby(STOCK_COL, sort=False)[col]
         .rolling(window, min_periods=min_periods)
         .apply(func, raw=True)
+        .reset_index(level=0, drop=True)
+    )
+
+
+def _rolling_rank_pct(
+    df: pd.DataFrame,
+    col: str,
+    window: int,
+    min_periods: int,
+) -> pd.Series:
+    """Vectorized percentile rank of the current value in its trailing window."""
+    return (
+        df.groupby(STOCK_COL, sort=False)[col]
+        .rolling(window, min_periods=min_periods)
+        .rank(pct=True)
         .reset_index(level=0, drop=True)
     )
 
@@ -156,6 +206,73 @@ def add_market_features(df: pd.DataFrame) -> pd.DataFrame:
     return df.merge(daily.reset_index(), on=DATE_COL, how="left")
 
 
+def _mean_available(df: pd.DataFrame, columns: Sequence[str], default: float = 0.5) -> pd.Series:
+    available = [col for col in columns if col in df.columns]
+    if not available:
+        return pd.Series(default, index=df.index, dtype=np.float64)
+    return df[available].apply(pd.to_numeric, errors="coerce").mean(axis=1).fillna(default)
+
+
+def add_factor_attention_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Cheap cross-sectional mixture-of-factors with market-regime gates.
+
+    This is attention-like rather than an O(N^2) stock attention matrix: each
+    date produces three normalized gates (momentum/reversal/defensive), and the
+    gates dynamically mix stationary cross-sectional factor ranks. The tree
+    ranker receives both expert outputs and the attended score.
+    """
+    out = df
+    momentum = _mean_available(
+        out,
+        [
+            "cs_rank_relative_strength_20", "cs_rank_close_ret_20",
+            "cs_rank_close_ret_5", "cs_rank_cs_excess_mean_ret_20",
+            "cs_rank_cs_excess_median_ret_5",
+        ],
+    ).clip(0.0, 1.0)
+    short_term_rank = _mean_available(out, ["cs_rank_close_ret_5", "cs_rank_open_ret_5"])
+    reversal = (1.0 - short_term_rank).clip(0.0, 1.0)
+    volatility_rank = _mean_available(out, ["cs_rank_volatility_10", "cs_rank_volatility_20"])
+    liquidity = _mean_available(out, ["cs_rank_log_amount", "cs_rank_volume_ratio_20"])
+    defensive = (0.70 * (1.0 - volatility_rank) + 0.30 * liquidity).clip(0.0, 1.0)
+
+    market_ret20 = pd.to_numeric(
+        out.get("market_ret_20", pd.Series(0.0, index=out.index)), errors="coerce"
+    ).fillna(0.0)
+    market_vol20 = pd.to_numeric(
+        out.get("market_vol_20", pd.Series(0.015, index=out.index)), errors="coerce"
+    ).fillna(0.015).abs()
+    breadth = pd.to_numeric(
+        out.get("market_positive_ratio", pd.Series(0.5, index=out.index)), errors="coerce"
+    ).fillna(0.5).clip(0.0, 1.0)
+    trend_strength = np.tanh(market_ret20.abs() / (market_vol20 * np.sqrt(20.0) + EPS)).clip(0.0, 1.0)
+    volatility_stress = ((market_vol20 - 0.012) / 0.018).clip(0.0, 1.0)
+
+    raw_momentum_gate = 0.35 + 1.25 * trend_strength * (0.5 + breadth)
+    raw_reversal_gate = 0.35 + 1.10 * (1.0 - trend_strength) * (1.1 - 0.4 * volatility_stress)
+    raw_defensive_gate = 0.35 + 1.35 * volatility_stress + 0.45 * (1.0 - breadth)
+    gate_sum = raw_momentum_gate + raw_reversal_gate + raw_defensive_gate + EPS
+    momentum_gate = raw_momentum_gate / gate_sum
+    reversal_gate = raw_reversal_gate / gate_sum
+    defensive_gate = raw_defensive_gate / gate_sum
+
+    out["factor_attention_momentum"] = momentum
+    out["factor_attention_reversal"] = reversal
+    out["factor_attention_defensive"] = defensive
+    out["factor_attention_momentum_gate"] = momentum_gate
+    out["factor_attention_reversal_gate"] = reversal_gate
+    out["factor_attention_defensive_gate"] = defensive_gate
+    out["factor_attention_trend_strength"] = trend_strength
+    out["factor_attention_volatility_stress"] = volatility_stress
+    out["factor_attention_score"] = (
+        momentum_gate * momentum + reversal_gate * reversal + defensive_gate * defensive
+    ).clip(0.0, 1.0)
+    out["factor_attention_expert_dispersion"] = pd.concat(
+        [momentum, reversal, defensive], axis=1
+    ).std(axis=1, ddof=0)
+    return out
+
+
 def add_optional_sentiment(df: pd.DataFrame, provider) -> pd.DataFrame:
     sentiment = provider.load_optional_sentiment()
     expected_cols = [
@@ -190,6 +307,121 @@ def add_optional_sentiment(df: pd.DataFrame, provider) -> pd.DataFrame:
     return df
 
 
+def _read_optional_csv(path_candidates: Sequence[Path]) -> pd.DataFrame:
+    for path in path_candidates:
+        if path.exists():
+            return pd.read_csv(path, dtype=str)
+    return pd.DataFrame()
+
+
+def _pick_column(df: pd.DataFrame, candidates: Sequence[str]) -> str | None:
+    for col in candidates:
+        if col in df.columns:
+            return col
+    return None
+
+
+def _keyword_flag(series: pd.Series, keywords: Sequence[str]) -> pd.Series:
+    text = series.fillna("").astype(str)
+    flag = pd.Series(False, index=series.index)
+    for keyword in keywords:
+        flag = flag | text.str.contains(keyword, regex=False)
+    return flag.astype(float)
+
+
+def add_optional_event_overlay(df: pd.DataFrame, provider) -> pd.DataFrame:
+    out = df.copy()
+    event_cols = {
+        "stage1_event_global_risk": ["global_external_risk", "external_risk", "risk", "外盘风险"],
+        "stage1_event_us_tech_risk": ["us_tech_risk", "nasdaq_risk", "sox_risk", "美股科技风险"],
+        "stage1_event_healthcare_boost": ["healthcare_boost", "medical_boost", "healthcare_policy", "医疗利好"],
+        "stage1_event_tech_penalty": ["tech_penalty", "technology_penalty", "科技惩罚"],
+    }
+    for col in event_cols:
+        out[col] = 0.0
+
+    data_path = Path(getattr(provider, "data_path", "./data"))
+    configured_event = Path(str(project_config.get("event_overlay_path", data_path / "market_event_overlay.csv")))
+    event_df = _read_optional_csv([configured_event, data_path / "market_event_overlay.csv", data_path / "event_overlay.csv"])
+    if not event_df.empty:
+        date_col = _pick_column(event_df, [DATE_COL, "date", "trade_date", "datetime"])
+        start_col = _pick_column(event_df, ["start_date", "开始日期", "start"])
+        end_col = _pick_column(event_df, ["end_date", "结束日期", "end"])
+        if start_col is not None:
+            available_dates = pd.Series(pd.to_datetime(out[DATE_COL], errors="coerce").dropna().dt.normalize().unique())
+            rows = []
+            for _, row in event_df.iterrows():
+                start = pd.to_datetime(row.get(start_col), errors="coerce")
+                end = pd.to_datetime(row.get(end_col), errors="coerce") if end_col is not None else start
+                if pd.isna(start):
+                    continue
+                if pd.isna(end):
+                    end = start
+                active_dates = available_dates[(available_dates >= start.normalize()) & (available_dates <= end.normalize())]
+                for date in active_dates:
+                    item = {DATE_COL: pd.Timestamp(date).normalize()}
+                    for out_col, aliases in event_cols.items():
+                        source_col = _pick_column(event_df, aliases + [out_col])
+                        item[out_col] = pd.to_numeric(pd.Series([row.get(source_col)]), errors="coerce").iloc[0] if source_col else 0.0
+                    rows.append(item)
+            normalized = pd.DataFrame(rows)
+            if not normalized.empty:
+                normalized = normalized.groupby(DATE_COL, as_index=False).max(numeric_only=True)
+                out = out.drop(columns=list(event_cols), errors="ignore").merge(normalized, on=DATE_COL, how="left")
+                for col in event_cols:
+                    out[col] = pd.to_numeric(out[col], errors="coerce").fillna(0.0).clip(lower=0.0, upper=1.0)
+        elif date_col is not None:
+            normalized = pd.DataFrame({DATE_COL: pd.to_datetime(event_df[date_col], errors="coerce").dt.normalize()})
+            for out_col, aliases in event_cols.items():
+                source_col = _pick_column(event_df, aliases + [out_col])
+                normalized[out_col] = pd.to_numeric(event_df[source_col], errors="coerce") if source_col else 0.0
+            normalized = normalized.dropna(subset=[DATE_COL]).drop_duplicates(subset=[DATE_COL], keep="last")
+            out = out.drop(columns=list(event_cols), errors="ignore").merge(normalized, on=DATE_COL, how="left")
+            for col in event_cols:
+                out[col] = pd.to_numeric(out[col], errors="coerce").fillna(0.0).clip(lower=0.0, upper=1.0)
+
+    sector_cols = ["stage1_sector_healthcare", "stage1_sector_technology"]
+    for col in sector_cols:
+        out[col] = 0.0
+
+    configured_sector = Path(str(project_config.get("sector_map_path", data_path / "sector_map.csv")))
+    sector_df = _read_optional_csv([configured_sector, data_path / "sector_map.csv", data_path / "industry_map.csv"])
+    if sector_df.empty:
+        sector_df = provider.load_hs300_stocks()
+    if not sector_df.empty:
+        code_col = _pick_column(sector_df, [STOCK_COL, "stock_id", "code", "symbol", "纯代码", "ts_code", "con_code"])
+        name_col = _pick_column(sector_df, ["sector", "industry", "申万行业", "中信行业", "name", "code_name"])
+        health_col = _pick_column(sector_df, ["is_healthcare", "healthcare", "medical", "医疗"])
+        tech_col = _pick_column(sector_df, ["is_technology", "technology", "tech", "科技"])
+        if code_col is not None:
+            code_series = sector_df[code_col].astype(str).str.replace(r"\.(SH|SZ)$", "", regex=True)
+            sector = pd.DataFrame({STOCK_COL: normalize_stock_code(code_series)})
+            if health_col:
+                sector["stage1_sector_healthcare"] = pd.to_numeric(sector_df[health_col], errors="coerce").fillna(0.0)
+            elif name_col:
+                sector["stage1_sector_healthcare"] = _keyword_flag(
+                    sector_df[name_col],
+                    ["医", "药", "生物", "医疗", "健康", "疫苗", "中药"],
+                )
+            else:
+                sector["stage1_sector_healthcare"] = 0.0
+            if tech_col:
+                sector["stage1_sector_technology"] = pd.to_numeric(sector_df[tech_col], errors="coerce").fillna(0.0)
+            elif name_col:
+                sector["stage1_sector_technology"] = _keyword_flag(
+                    sector_df[name_col],
+                    ["科技", "半导体", "芯", "光电", "电子", "信息", "软件", "通信", "计算机"],
+                )
+            else:
+                sector["stage1_sector_technology"] = 0.0
+            sector = sector.drop_duplicates(subset=[STOCK_COL], keep="last")
+            out = out.drop(columns=sector_cols, errors="ignore").merge(sector, on=STOCK_COL, how="left")
+            for col in sector_cols:
+                out[col] = pd.to_numeric(out[col], errors="coerce").fillna(0.0).clip(lower=0.0, upper=1.0)
+
+    return out
+
+
 def engineer_features(
     raw_df: pd.DataFrame,
     provider,
@@ -219,7 +451,7 @@ def engineer_features(
     df["upper_shadow"] = (df["最高"] - np.maximum(df["开盘"], df["收盘"])) / (df["开盘"].abs() + EPS)
     df["lower_shadow"] = (np.minimum(df["开盘"], df["收盘"]) - df["最低"]) / (df["开盘"].abs() + EPS)
 
-    for window in [1, 3, 5, 10, 20, 60]:
+    for window in [5, 10, 20]:
         df[f"close_ret_{window}"] = g["收盘"].pct_change(periods=window, fill_method=None)
         df[f"open_ret_{window}"] = g["开盘"].pct_change(periods=window, fill_method=None)
 
@@ -232,14 +464,11 @@ def engineer_features(
     )
     df["true_range"] = tr / (df["prev_close"].abs() + EPS)
 
-    for window in [5, 10, 20, 60]:
-        df[f"volatility_{window}"] = _rolling(df, "close_ret_1", window, "std")
-        df[f"realized_vol_{window}"] = _rolling_apply(
-            df,
-            "close_ret_1",
-            window,
-            lambda x: math.sqrt(float(np.nansum(x * x))),
-            min_periods=max(2, window // 2),
+    df["_close_ret_5_sq"] = df["close_ret_5"].pow(2)
+    for window in [10, 20]:
+        df[f"volatility_{window}"] = _rolling(df, "close_ret_5", window, "std")
+        df[f"realized_vol_{window}"] = np.sqrt(
+            _rolling(df, "_close_ret_5_sq", window, "sum", min_periods=max(2, window // 2)).clip(lower=0.0)
         )
         df[f"volume_mean_{window}"] = _rolling(df, "成交量", window, "mean")
         df[f"volume_std_{window}"] = _rolling(df, "成交量", window, "std")
@@ -264,6 +493,8 @@ def engineer_features(
         lambda s: s.ewm(span=9, adjust=False, min_periods=3).mean()
     )
     df["macd_hist"] = df["macd"] - df["macd_signal"]
+    df["macd_pct"] = df["macd"] / (df["收盘"].abs() + EPS)
+    df["macd_hist_pct"] = df["macd_hist"] / (df["收盘"].abs() + EPS)
 
     delta = g["收盘"].diff()
     df["rsi_gain"] = delta.clip(lower=0)
@@ -286,28 +517,31 @@ def engineer_features(
 
     boll_mid = df["ma_20"]
     boll_std = _rolling(df, "收盘", 20, "std")
+    # Consolidate blocks after the rolling-feature loop. This keeps subsequent
+    # column additions fast and avoids pandas fragmentation warnings.
+    df = df.copy()
     df["boll_pos"] = (df["收盘"] - boll_mid) / (2.0 * boll_std + EPS)
     df["boll_width"] = (4.0 * boll_std) / (boll_mid.abs() + EPS)
 
-    df = df.copy()
-    df["ret_20_hist_pct"] = _rolling_apply(df, "close_ret_20", 120, _last_rank_pct, min_periods=20)
-    df["vol_20_hist_pct"] = _rolling_apply(df, "volatility_20", 120, _last_rank_pct, min_periods=20)
+    df["ret_20_hist_pct"] = _rolling_rank_pct(df, "close_ret_20", 120, min_periods=20)
+    df["vol_20_hist_pct"] = _rolling_rank_pct(df, "volatility_20", 120, min_periods=20)
+    df = df.drop(columns=["_close_ret_5_sq"])
 
     df["limit_up_flag"] = (df["涨跌幅"] >= 9.5).astype(float)
     df["limit_down_flag"] = (df["涨跌幅"] <= -9.5).astype(float)
     df["suspended_like_flag"] = ((df["成交量"] <= 0) | (df["成交额"] <= 0)).astype(float)
     df["low_volume_flag"] = (df["volume_ratio_20"] < 0.2).astype(float)
     df["extreme_gap_flag"] = (df["overnight_ret"].abs() > 0.06).astype(float)
-    df["abnormal_vol_flag"] = (df["volatility_20"] > 2.5 * df["volatility_60"]).astype(float)
+    df["abnormal_vol_flag"] = (df["volatility_10"] > 2.5 * df["volatility_20"]).astype(float)
 
     df = add_market_features(df)
-    for window in [1, 5, 10, 20]:
+    for window in [5, 10, 20]:
         market_col = f"market_ret_{window}"
         if market_col in df.columns and f"close_ret_{window}" in df.columns:
             df[f"relative_ret_{window}"] = df[f"close_ret_{window}"] - df[market_col]
     df["relative_strength_20"] = df["close_ret_20"] - df["market_ret_20"]
     extra_cross_cols: List[str] = []
-    for window in [1, 5, 10, 20]:
+    for window in [5, 10, 20]:
         ret_col = f"close_ret_{window}"
         if ret_col in df.columns:
             mean_col = f"cs_excess_mean_ret_{window}"
@@ -317,8 +551,6 @@ def engineer_features(
             extra_cross_cols.extend([mean_col, median_col])
 
     cross_cols = [
-        "close_ret_1",
-        "close_ret_3",
         "close_ret_5",
         "close_ret_10",
         "close_ret_20",
@@ -328,7 +560,6 @@ def engineer_features(
         "volume_ratio_20",
         "amount_ratio_20",
         "换手率",
-        "ma_ratio_5",
         "ma_ratio_20",
         "rsi_14",
         "relative_strength_20",
@@ -338,7 +569,49 @@ def engineer_features(
             df[f"cs_rank_{col}"] = df.groupby(DATE_COL)[col].rank(pct=True)
             df[f"cs_z_{col}"] = df.groupby(DATE_COL)[col].transform(_safe_zscore)
 
+    for col in ["log_amount", "log_volume"]:
+        if col in df.columns:
+            df[f"cs_rank_{col}"] = df.groupby(DATE_COL)[col].rank(pct=True)
+            df[f"cs_z_{col}"] = df.groupby(DATE_COL)[col].transform(_safe_zscore)
+
+    crowded_parts = []
+    crowded_weight_sum = 0.0
+    for col, weight in [
+        ("cs_rank_close_ret_20", 0.30),
+        ("cs_rank_relative_strength_20", 0.30),
+        ("cs_rank_log_amount", 0.25),
+        ("cs_rank_volume_ratio_20", 0.15),
+    ]:
+        if col in df.columns:
+            crowded_parts.append(weight * df[col].fillna(0.5))
+            crowded_weight_sum += weight
+    if crowded_parts:
+        df["crowded_leader_score"] = sum(crowded_parts) / max(crowded_weight_sum, EPS)
+        leader_mask = df["crowded_leader_score"] >= 0.80
+        laggard_mask = df["crowded_leader_score"] <= 0.40
+        for ret_col, suffix in [("close_ret_5", "5")]:
+            if ret_col not in df.columns:
+                continue
+            leader_ret = df[ret_col].where(leader_mask)
+            laggard_ret = df[ret_col].where(laggard_mask)
+            leader_mean = leader_ret.groupby(df[DATE_COL], sort=False).transform("mean")
+            laggard_mean = laggard_ret.groupby(df[DATE_COL], sort=False).transform("mean")
+            spread_col = f"leader_laggard_ret_{suffix}_spread"
+            stress_col = f"leader_reversal_stress_{suffix}"
+            df[spread_col] = leader_mean - laggard_mean
+            df[stress_col] = np.clip(-df[spread_col], 0.0, 0.08) / 0.08
+        if "leader_reversal_stress_5" in df.columns:
+            df["market_up_leader_down_stress"] = (
+                (df["market_ret_1"] > 0).astype(float) * df["leader_reversal_stress_5"].fillna(0.0)
+            )
+    else:
+        df["crowded_leader_score"] = 0.5
+        df["leader_reversal_stress_5"] = 0.0
+        df["market_up_leader_down_stress"] = 0.0
+
+    df = add_factor_attention_features(df)
     df = add_optional_sentiment(df, provider)
+    df = add_optional_event_overlay(df, provider)
     df = df.replace([np.inf, -np.inf], np.nan)
 
     df = add_labels(df, gate_rank_pct=gate_rank_pct, gate_max_drawdown=gate_max_drawdown)
@@ -417,6 +690,22 @@ def infer_feature_columns(df: pd.DataFrame) -> List[str]:
     def is_stage1_feature(name: str) -> bool:
         return name == STAGE1_SCORE_COL or name == STAGE1_RAW_SCORE_COL or name.startswith("stage1_")
 
+    def is_compact_stage1_feature(name: str) -> bool:
+        direct = {
+            STAGE1_SCORE_COL, STAGE1_RAW_SCORE_COL, "stage1_score_model_raw",
+            "stage1_score_before_regime_adjust", "stage1_crowding_penalty",
+            "stage1_external_event_penalty", "stage1_sector_event_boost",
+            "stage1_transformer_available", "stage1_score_available",
+            "stage1_score_missing", "stage1_rank_desc", "stage1_rank_pct",
+            "stage1_score_z", "stage1_score_z_by_date",
+        }
+        return (
+            name in direct
+            or name.startswith("stage1_event_")
+            or name.startswith("stage1_sector_")
+            or (name.startswith("stage1_top") and name.endswith("_flag"))
+        )
+
     def keep_for_mode(name: str) -> bool:
         mode = str(SECOND_STAGE_FEATURE_MODE)
         if mode == "engineered_plus_stage1":
@@ -427,6 +716,17 @@ def infer_feature_columns(df: pd.DataFrame) -> List[str]:
             return is_stage1_feature(name)
         if mode == "raw_only":
             return name in RAW_SECOND_STAGE_FEATURES
+        if mode == "compact_engineered_stage1":
+            return (
+                name in COMPACT_ENGINEERED_FEATURES
+                or name.startswith("cs_rank_")
+                or name.startswith("cs_excess_")
+                or name.startswith("market_")
+                or name.startswith("relative_ret_")
+                or name.startswith("factor_attention_")
+                or name.startswith("news_lag1_")
+                or is_compact_stage1_feature(name)
+            )
         raise ValueError(
             "unsupported improved_pipeline.second_stage_feature_mode: "
             f"{SECOND_STAGE_FEATURE_MODE}"
@@ -526,6 +826,10 @@ class ConstantProbabilityModel:
         return (self.predict_proba(x)[:, 1] >= 0.5).astype(int)
 
 
+for _artifact_class in [StockTreeBundle, ModelBundle, ConstantRegressionModel, ConstantProbabilityModel]:
+    _artifact_class.__module__ = "improved_pipeline"
+
+
 def _fit_classifier_or_constant(model, x, y, sample_weight=None):
     y_array = np.asarray(y, dtype=int)
     if len(np.unique(y_array)) < 2:
@@ -544,7 +848,15 @@ def _fit_regressor_or_constant(model, x, y, sample_weight=None):
 
 
 def _prepare_x(df: pd.DataFrame, feature_cols: List[str]) -> pd.DataFrame:
+    """Prepare feature matrix for Stage2 model inference.
+
+    Replaces inf with NaN, then fills all remaining NaN with 0.0 so that
+    tree-based models (XGBoost/LGBM) never receive partial-NaN inputs.
+    This prevents pred_rank / pred_reg / pred_pos / pred_gate from
+    inheriting NaN when stage1-derived features are missing for some stocks.
+    """
     x = df[feature_cols].replace([np.inf, -np.inf], np.nan)
+    x = x.fillna(0.0)
     return x.astype(np.float32)
 
 
@@ -555,7 +867,36 @@ def _sample_weight(train_df: pd.DataFrame) -> np.ndarray:
     if TOP_LABEL_COL in train_df.columns:
         weights += 1.0 * train_df[TOP_LABEL_COL].fillna(0).to_numpy(dtype=np.float32)
     weights += 0.25 * np.abs(train_df[RANK_TARGET_COL].fillna(0.5).to_numpy(dtype=np.float32) - 0.5)
+    if TRAINING_RECENCY_HALF_LIFE > 0 and DATE_COL in train_df.columns:
+        dates = pd.to_datetime(train_df[DATE_COL], errors="coerce")
+        age_days = (dates.max() - dates).dt.days.fillna(0).clip(lower=0).to_numpy(dtype=np.float32)
+        recency = np.power(0.5, age_days / TRAINING_RECENCY_HALF_LIFE)
+        recency = np.clip(recency, TRAINING_RECENCY_MIN_WEIGHT, 1.0)
+        weights *= recency.astype(np.float32)
     return weights
+
+
+def _rank_group_weights(rank_df: pd.DataFrame) -> np.ndarray:
+    group_dates = pd.Series(rank_df[DATE_COL].drop_duplicates().sort_values().to_numpy())
+    if group_dates.empty or TRAINING_RECENCY_HALF_LIFE <= 0:
+        return np.ones(len(group_dates), dtype=np.float32)
+    age_days = (group_dates.max() - group_dates).dt.days.clip(lower=0).to_numpy(dtype=np.float32)
+    weights = np.power(0.5, age_days / TRAINING_RECENCY_HALF_LIFE)
+    return np.clip(weights, TRAINING_RECENCY_MIN_WEIGHT, 1.0).astype(np.float32)
+
+
+def _rank_relevance_labels(rank_percentile: pd.Series) -> np.ndarray:
+    """Map cross-sectional percentile to XGBoost/LightGBM relevance grades.
+
+    Grades are intentionally denser near the top because the deliverable holds
+    at most five names, not an accurately ordered bottom half of the universe.
+    """
+    rank = pd.to_numeric(rank_percentile, errors="coerce").fillna(0.0).to_numpy(dtype=np.float32)
+    return np.select(
+        [rank >= 0.98, rank >= 0.95, rank >= 0.90, rank >= 0.75, rank >= 0.50],
+        [5, 4, 3, 2, 1],
+        default=0,
+    ).astype(np.int32)
 
 
 def fit_model_bundle(
@@ -580,13 +921,13 @@ def fit_model_bundle(
             reg_model = xgb.XGBRegressor(
                 objective="reg:squarederror",
                 n_estimators=max_iter,
-                max_depth=4,
-                learning_rate=0.035,
+                max_depth=3,
+                learning_rate=0.04,
                 subsample=0.85,
                 colsample_bytree=0.85,
                 reg_lambda=3.0,
                 random_state=seed,
-                n_jobs=0,
+                n_jobs=XGBOOST_N_JOBS,
                 tree_method="hist",
             )
             def make_xgb_classifier(offset: int):
@@ -594,13 +935,13 @@ def fit_model_bundle(
                     objective="binary:logistic",
                     eval_metric="logloss",
                     n_estimators=max_iter,
-                    max_depth=4,
-                    learning_rate=0.035,
+                    max_depth=3,
+                    learning_rate=0.04,
                     subsample=0.85,
                     colsample_bytree=0.85,
                     reg_lambda=3.0,
                     random_state=seed + offset,
-                    n_jobs=0,
+                    n_jobs=XGBOOST_N_JOBS,
                     tree_method="hist",
                 )
 
@@ -608,25 +949,42 @@ def fit_model_bundle(
             gate_model = make_xgb_classifier(17)
             rank_df = train_df.sort_values(DATE_COL).copy()
             rank_x = _prepare_x(rank_df, feature_cols)
-            rank_y = rank_df[RANK_TARGET_COL].astype(np.float32)
+            rank_y = _rank_relevance_labels(rank_df[RANK_TARGET_COL])
             rank_groups = rank_df.groupby(DATE_COL, sort=False).size().to_numpy()
             rank_model = xgb.XGBRanker(
                 objective="rank:pairwise",
                 eval_metric="ndcg@5",
                 n_estimators=max_iter,
-                max_depth=4,
-                learning_rate=0.035,
+                max_depth=3,
+                learning_rate=0.04,
                 subsample=0.85,
                 colsample_bytree=0.85,
                 reg_lambda=3.0,
                 random_state=seed,
-                n_jobs=0,
+                n_jobs=XGBOOST_N_JOBS,
                 tree_method="hist",
             )
-            reg_model.fit(x, y_reg, sample_weight=weights)
-            pos_model = _fit_classifier_or_constant(pos_model, x, y_pos, sample_weight=weights)
-            gate_model = _fit_classifier_or_constant(gate_model, x, y_gate, sample_weight=weights)
-            rank_model.fit(rank_x, rank_y, group=rank_groups)
+            if "reg" in STAGE2_MODEL_HEADS:
+                reg_model.fit(x, y_reg, sample_weight=weights)
+            else:
+                reg_model = ConstantRegressionModel(float(y_reg.mean()))
+            if "pos" in STAGE2_MODEL_HEADS:
+                pos_model = _fit_classifier_or_constant(pos_model, x, y_pos, sample_weight=weights)
+            else:
+                pos_model = ConstantProbabilityModel(float(y_pos.mean()))
+            if "gate" in STAGE2_MODEL_HEADS:
+                gate_model = _fit_classifier_or_constant(gate_model, x, y_gate, sample_weight=weights)
+            else:
+                gate_model = ConstantProbabilityModel(float(y_gate.mean()))
+            if "rank" in STAGE2_MODEL_HEADS:
+                rank_model.fit(
+                    rank_x,
+                    rank_y,
+                    group=rank_groups,
+                    sample_weight=_rank_group_weights(rank_df),
+                )
+            else:
+                rank_model = ConstantRegressionModel(float(rank_y.mean()))
             return ModelBundle(
                 backend="xgboost",
                 reg_model=reg_model,
@@ -640,6 +998,7 @@ def fit_model_bundle(
                     "gate_label": GATE_LABEL_COL,
                     "backend": "xgboost",
                     "feature_mode": SECOND_STAGE_FEATURE_MODE,
+                    "model_heads": sorted(STAGE2_MODEL_HEADS),
                     "per_stock_tree_count": 0,
                 },
             )
@@ -690,7 +1049,7 @@ def fit_model_bundle(
             )
             rank_df = train_df.sort_values(DATE_COL).copy()
             rank_x = _prepare_x(rank_df, feature_cols)
-            rank_y = rank_df[RANK_TARGET_COL].astype(np.float32)
+            rank_y = _rank_relevance_labels(rank_df[RANK_TARGET_COL])
             rank_groups = rank_df.groupby(DATE_COL, sort=False).size().to_numpy()
             rank_model = lgb.LGBMRanker(
                 objective="lambdarank",
@@ -959,6 +1318,14 @@ def add_model_predictions(bundle: ModelBundle, df: pd.DataFrame) -> pd.DataFrame
     out["pred_rank"] = out["pred_rank"].clip(0.0, 1.0)
     out["pred_pos"] = out["pred_pos"].clip(0.0, 1.0)
     out["pred_gate"] = out["pred_gate"].clip(0.0, 1.0)
+    # Fill NaN predictions with neutral defaults.
+    # NaN can arise when stage1-derived features are missing for some stocks,
+    # even after _prepare_x fills NaN features with 0.0 (e.g. constant models
+    # on edge-case inputs). Default of 0.5 preserves blending neutrality.
+    out["pred_rank"] = out["pred_rank"].fillna(0.5)
+    out["pred_reg"] = out["pred_reg"].fillna(0.0)
+    out["pred_pos"] = out["pred_pos"].fillna(0.5)
+    out["pred_gate"] = out["pred_gate"].fillna(0.5)
     out["pred_cls"] = out["pred_pos"]
     return out
 
@@ -1039,23 +1406,56 @@ def _has_transformer_artifacts(model_dir: Path) -> bool:
     return (model_dir / "best_model.pth").exists()
 
 
+def _append_transformer_dir(discovered: List[Path], path: Path) -> None:
+    if _has_transformer_artifacts(path) and path not in discovered:
+        discovered.append(path)
+
+
+def _load_stage1_ensemble_manifest() -> Dict[str, object]:
+    manifest_path = project_config.get(
+        "ensemble_manifest_path",
+        str(Path(project_config.get("output_root", "./model")) / "ensemble_summary.json"),
+    )
+    path = Path(str(manifest_path))
+    if not path.exists():
+        return {}
+    with path.open("r", encoding="utf-8") as f:
+        return json.load(f)
+
+
 def discover_transformer_model_dirs(model_root: str | Path, model_dirs_arg: str | None) -> List[Path]:
     if model_dirs_arg:
         dirs = [Path(part.strip()) for part in model_dirs_arg.split(",") if part.strip()]
         return [path for path in dirs if _has_transformer_artifacts(path)]
 
     root = Path(model_root)
-    preferred = [root / "60_158+39", root]
     discovered: List[Path] = []
+
+    manifest = _load_stage1_ensemble_manifest()
+    for member in manifest.get("members", []) if isinstance(manifest, dict) else []:
+        if not isinstance(member, dict):
+            continue
+        model_dir = member.get("model_dir") or member.get("output_dir")
+        if model_dir:
+            _append_transformer_dir(discovered, Path(str(model_dir)))
+
+    for sequence_length in project_config.get("ensemble_sequence_lengths", []):
+        for seed in project_config.get("ensemble_seeds", []):
+            _append_transformer_dir(
+                discovered,
+                root / f"{sequence_length}_{project_config['feature_num']}_seed{seed}",
+            )
+
+    preferred = [root / f"{project_config['sequence_length']}_{project_config['feature_num']}", root / "60_158+39", root]
     for path in preferred:
-        if _has_transformer_artifacts(path) and path not in discovered:
-            discovered.append(path)
+        _append_transformer_dir(discovered, path)
+
     if discovered:
         return discovered
     if root.exists():
         for child in sorted(root.iterdir()):
-            if child.is_dir() and _has_transformer_artifacts(child) and child not in discovered:
-                discovered.append(child)
+            if child.is_dir():
+                _append_transformer_dir(discovered, child)
     return discovered
 
 
@@ -1125,12 +1525,13 @@ def add_tabular_stage1_scores(full_df: pd.DataFrame) -> pd.DataFrame:
     out = full_df.copy()
     score = np.zeros(len(out), dtype=np.float64)
     weights = {
-        "cs_rank_relative_strength_20": 0.35,
-        "cs_rank_cs_excess_mean_ret_5": 0.20,
+        "cs_rank_relative_strength_20": 0.25,
+        "cs_rank_cs_excess_mean_ret_5": 0.10,
         "cs_rank_cs_excess_median_ret_20": 0.15,
-        "cs_rank_close_ret_5": 0.20,
-        "cs_rank_close_ret_20": 0.10,
-        "cs_rank_volume_ratio_20": 0.15,
+        "cs_rank_open_ret_5": -0.10,
+        "cs_rank_close_ret_5": 0.15,
+        "cs_rank_close_ret_20": 0.20,
+        "cs_rank_volume_ratio_20": 0.10,
         "cs_rank_volatility_20": -0.10,
     }
     used = 0.0
@@ -1165,12 +1566,67 @@ def add_stage1_derived_features(full_df: pd.DataFrame, candidate_size: int) -> p
         out[STAGE1_SCORE_COL] = np.nan
 
     raw_score = pd.to_numeric(out[STAGE1_SCORE_COL], errors="coerce")
+    out["stage1_score_model_raw"] = raw_score
+    out["stage1_score_before_regime_adjust"] = raw_score
+    crowding_penalty_strength = float(project_config.get("stage1_crowding_penalty_strength", 0.0))
+    if crowding_penalty_strength > 0:
+        if "crowded_leader_score" in out.columns:
+            crowded = pd.to_numeric(out["crowded_leader_score"], errors="coerce").fillna(0.5)
+        else:
+            crowded = pd.Series(0.5, index=out.index)
+        stress_candidates = []
+        for col in ["market_up_leader_down_stress", "leader_reversal_stress_1", "leader_reversal_stress_5"]:
+            if col in out.columns:
+                stress_candidates.append(pd.to_numeric(out[col], errors="coerce").fillna(0.0).clip(lower=0.0, upper=1.0))
+        if stress_candidates:
+            stress = pd.concat(stress_candidates, axis=1).max(axis=1)
+            crowded_excess = ((crowded - 0.50) / 0.50).clip(lower=0.0, upper=1.0)
+            penalty = crowding_penalty_strength * stress * crowded_excess
+            out["stage1_crowding_penalty"] = penalty
+            raw_score = (raw_score - penalty).clip(lower=0.0, upper=1.0)
+        else:
+            out["stage1_crowding_penalty"] = 0.0
+    else:
+        out["stage1_crowding_penalty"] = 0.0
+
+    risk_strength = float(project_config.get("stage1_external_risk_penalty_strength", 0.0))
+    boost_strength = float(project_config.get("stage1_sector_event_boost_strength", 0.0))
+    tech_exposure = pd.Series(0.0, index=out.index)
+    if "stage1_sector_technology" in out.columns:
+        tech_exposure = pd.to_numeric(out["stage1_sector_technology"], errors="coerce").fillna(0.0)
+    if "crowded_leader_score" in out.columns:
+        crowded_proxy = ((pd.to_numeric(out["crowded_leader_score"], errors="coerce").fillna(0.5) - 0.5) / 0.5).clip(0.0, 1.0)
+        tech_exposure = pd.concat([tech_exposure, crowded_proxy], axis=1).max(axis=1)
+
+    external_risk = pd.Series(0.0, index=out.index)
+    for col, weight in [
+        ("stage1_event_global_risk", 0.50),
+        ("stage1_event_us_tech_risk", 1.00),
+        ("stage1_event_tech_penalty", 1.00),
+    ]:
+        if col in out.columns:
+            external_risk = external_risk + weight * pd.to_numeric(out[col], errors="coerce").fillna(0.0)
+    external_risk = external_risk.clip(lower=0.0, upper=1.0)
+    out["stage1_external_event_penalty"] = risk_strength * external_risk * tech_exposure
+
+    if "stage1_sector_healthcare" in out.columns and "stage1_event_healthcare_boost" in out.columns:
+        healthcare = pd.to_numeric(out["stage1_sector_healthcare"], errors="coerce").fillna(0.0)
+        healthcare_event = pd.to_numeric(out["stage1_event_healthcare_boost"], errors="coerce").fillna(0.0).clip(0.0, 1.0)
+        out["stage1_sector_event_boost"] = boost_strength * healthcare_event * healthcare
+    else:
+        out["stage1_sector_event_boost"] = 0.0
+
+    raw_score = (raw_score - out["stage1_external_event_penalty"] + out["stage1_sector_event_boost"]).clip(lower=0.0, upper=1.0)
     out[STAGE1_RAW_SCORE_COL] = raw_score
     if "stage1_transformer_available" not in out.columns:
         out["stage1_transformer_available"] = raw_score.notna().astype(float)
     out["stage1_score_available"] = raw_score.notna().astype(float)
     out["stage1_score_missing"] = raw_score.isna().astype(float)
     out[STAGE1_SCORE_COL] = raw_score.fillna(0.5)
+    if "factor_attention_score" in out.columns:
+        factor_score = pd.to_numeric(out["factor_attention_score"], errors="coerce").fillna(0.5)
+        out["factor_attention_stage1_agreement"] = 1.0 - (factor_score - out[STAGE1_SCORE_COL]).abs().clip(0.0, 1.0)
+        out["factor_attention_stage1_blend"] = 0.60 * factor_score + 0.40 * out[STAGE1_SCORE_COL]
 
     grouped_score = out.groupby(DATE_COL, sort=False)[STAGE1_RAW_SCORE_COL]
     out["stage1_rank_desc"] = grouped_score.rank(method="first", ascending=False)
@@ -1179,6 +1635,16 @@ def add_stage1_derived_features(full_df: pd.DataFrame, candidate_size: int) -> p
     out["stage1_score_z"] = grouped_score.transform(_safe_zscore)
     out["stage1_score_z_by_date"] = out["stage1_score_z"]
 
+    # Fill NaN in stage1-derived features with neutral defaults.
+    # stage1_rank_pct / stage1_rank_desc become NaN when raw_score is NaN
+    # (stocks not scored by the Transformer). Neutral fill prevents downstream
+    # XGBoost NaN-cascades that cause pred_rank to be 87.9% null.
+    out["stage1_rank_desc"] = out["stage1_rank_desc"].fillna(out["stage1_rank_desc"].max() + 1 if out["stage1_rank_desc"].notna().any() else 9999)
+    out["stage1_rank"] = out["stage1_rank"].fillna(out["stage1_rank"].max() + 1 if out["stage1_rank"].notna().any() else 9999)
+    out["stage1_rank_pct"] = out["stage1_rank_pct"].fillna(0.5)
+    out["stage1_score_z"] = out["stage1_score_z"].fillna(0.0)
+    out["stage1_score_z_by_date"] = out["stage1_score_z_by_date"].fillna(0.0)
+
     for cutoff in _stage1_cutoffs(candidate_size):
         rank_col = f"stage1_top{cutoff}_flag"
         margin_col = f"stage1_margin_top{cutoff}"
@@ -1186,8 +1652,8 @@ def add_stage1_derived_features(full_df: pd.DataFrame, candidate_size: int) -> p
         cutoff_score = grouped_score.transform(lambda s, k=cutoff: _topk_cutoff(s, k))
         out[rank_col] = (out["stage1_rank_desc"] <= cutoff).fillna(False).astype(float)
         margin = out[STAGE1_RAW_SCORE_COL] - cutoff_score
-        out[margin_col] = margin
-        out[margin_alias_col] = margin
+        out[margin_col] = margin.fillna(0.0)
+        out[margin_alias_col] = margin.fillna(0.0)
 
     return out
 
@@ -1330,7 +1796,36 @@ def compute_transformer_stage1_scores(
 
     import torch
     import predict as transformer_predict
-    from model import StockTransformer
+    # Try to load StockTransformer matching checkpoint architecture.
+    # code2/src/model.py = older checkpoints; code/src/model.py = newer.
+    # Detect by checking state_dict keys.
+    _stock_transformer = None
+    _code2_model_path = Path(__file__).resolve().parent.parent.parent / "code2" / "src" / "model.py"
+    try:
+        if _code2_model_path.exists():
+            import importlib.util
+            _spec = importlib.util.spec_from_file_location("_st_code2", str(_code2_model_path))
+            _mod = importlib.util.module_from_spec(_spec)
+            sys.modules.setdefault("_st_code2", _mod)
+            _spec.loader.exec_module(_mod)
+            _stock_transformer = _mod.StockTransformer
+    except Exception:
+        pass
+    if _stock_transformer is None:
+        from model import StockTransformer as _stock_transformer
+
+    # Determine which StockTransformer class matches the checkpoint
+    from model import StockTransformer as _st_new
+    checkpoint = torch.load(str(model_dirs[0] / "best_model.pth"), map_location="cpu", weights_only=False)
+    has_new_keys = any(k.startswith("kline_attention") or k.startswith("attention_fusion")
+                       or "temporal_bias" in k for k in checkpoint.keys())
+    if has_new_keys:
+        StockTransformer = _st_new
+    else:
+        StockTransformer = _stock_transformer if _stock_transformer is not _st_new else _st_new
+        if _stock_transformer is _st_new:
+            # Both are the same (no code2 fallback), use new
+            StockTransformer = _st_new
     from device_utils import amp_enabled, autocast_context
 
     stock_ids = sorted(normalize_stock_code(raw_df[STOCK_COL]).unique())
@@ -1351,12 +1846,16 @@ def compute_transformer_stage1_scores(
     print(f"Stage1 Transformer device: {device}")
 
     date_list = [pd.Timestamp(date).normalize() for date in dates]
-    score_accumulator: Dict[Tuple[pd.Timestamp, str], List[float]] = {}
+    member_weights = transformer_predict.ensemble_member_weights(list(model_dirs))
+    print(f"Stage1 Transformer ensemble method: {transformer_predict.config.get('ensemble_score_method')}")
+    print(f"Stage1 Transformer member weights: {member_weights}")
+    score_accumulator: Dict[Tuple[pd.Timestamp, str], List[Tuple[float, float]]] = {}
     for model_dir in model_dirs:
         model_config = transformer_predict.load_model_config(str(model_dir))
         model_config["require_cuda"] = False
         if device.type == "cpu":
             model_config["device"] = "cpu"
+        member_weight = float(member_weights.get(model_dir, 1.0))
 
         processed = normalize_transformer_features_for_inference(processed_base, features, model_dir)
         sequence_cache = build_transformer_sequence_cache(processed, features, stockid2idx)
@@ -1384,12 +1883,30 @@ def compute_transformer_stage1_scores(
                 ranked_scores = transformer_predict.rank_percentiles(raw_scores)
                 for stock_id, score in zip(seq_stock_ids, ranked_scores):
                     key = (date, str(stock_id).zfill(6))
-                    score_accumulator.setdefault(key, []).append(float(score))
+                    score_accumulator.setdefault(key, []).append((float(score), member_weight))
 
-    rows = [
-        {DATE_COL: date, STOCK_COL: stock_id, STAGE1_SCORE_COL: float(np.mean(scores))}
-        for (date, stock_id), scores in score_accumulator.items()
-    ]
+    rows = []
+    max_members = len(model_dirs)
+    for (date, stock_id), score_weight_pairs in score_accumulator.items():
+        scores = np.asarray([pair[0] for pair in score_weight_pairs], dtype=np.float64)
+        weights = np.asarray([pair[1] for pair in score_weight_pairs], dtype=np.float64)
+        weights = np.nan_to_num(weights, nan=1.0, posinf=1.0, neginf=1.0).clip(min=0.0)
+        if weights.sum() <= 0:
+            weights = np.ones_like(scores)
+        weights = weights / weights.sum()
+        mean_score = float(np.sum(scores * weights))
+        variance = float(np.sum(weights * (scores - mean_score) ** 2)) if len(scores) else 0.0
+        rows.append(
+            {
+                DATE_COL: date,
+                STOCK_COL: stock_id,
+                STAGE1_SCORE_COL: transformer_predict.combine_ensemble_member_scores(score_weight_pairs, max_members),
+                "stage1_ensemble_mean": mean_score,
+                "stage1_ensemble_std": variance ** 0.5,
+                "stage1_ensemble_members": len(score_weight_pairs),
+                "stage1_ensemble_coverage": len(score_weight_pairs) / max(1, max_members),
+            }
+        )
     return pd.DataFrame(rows)
 
 
@@ -1487,6 +2004,39 @@ def resolve_portfolio_softmax_temperature(scores: np.ndarray) -> float:
     return max(temperature, 1e-6)
 
 
+def _cap_and_normalize_weights(weights: np.ndarray, max_weight: float) -> np.ndarray:
+    weights = np.nan_to_num(np.asarray(weights, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
+    weights = np.clip(weights, 0.0, None)
+    n = len(weights)
+    if n == 0:
+        return weights
+    max_weight = max(float(max_weight), 1.0 / n)
+    if weights.sum() <= EPS:
+        weights = np.ones(n, dtype=np.float64)
+    weights /= weights.sum()
+    fixed = np.zeros(n, dtype=bool)
+    result = np.zeros(n, dtype=np.float64)
+    while True:
+        free = ~fixed
+        remaining = 1.0 - result[fixed].sum()
+        if not free.any():
+            break
+        free_base = weights[free]
+        if free_base.sum() <= EPS:
+            proposed = np.full(free.sum(), remaining / free.sum())
+        else:
+            proposed = free_base / free_base.sum() * remaining
+        over = proposed > max_weight + EPS
+        if not over.any():
+            result[free] = proposed
+            break
+        free_idx = np.flatnonzero(free)
+        capped_idx = free_idx[over]
+        result[capped_idx] = max_weight
+        fixed[capped_idx] = True
+    return result / (result.sum() + EPS)
+
+
 def _portfolio_weights(selected: pd.DataFrame, method: str) -> np.ndarray:
     n = len(selected)
     if n == 0:
@@ -1494,6 +2044,16 @@ def _portfolio_weights(selected: pd.DataFrame, method: str) -> np.ndarray:
 
     if method == "equal_top5":
         return np.full(n, 1.0 / n)
+    if method == "rank_decay_top5":
+        return _cap_and_normalize_weights(np.power(0.78, np.arange(n, dtype=float)), PORTFOLIO_MAX_WEIGHT)
+    if method == "rank_score_weighted_top5":
+        # Use exponential decay based on rank position: weight ∝ exp(-rank / tau)
+        # tau=2.0 gives roughly [0.30, 0.27, 0.18, 0.12, 0.08] for 5 stocks (capped at 0.30).
+        # More differentiated than equal_top5, more stable than softmax on flat scores.
+        tau = 2.0
+        ranks = np.arange(1, n + 1, dtype=float)
+        weights = np.exp(-ranks / tau)
+        return _cap_and_normalize_weights(weights, PORTFOLIO_MAX_WEIGHT)
     if method == "equal_top4_cash":
         return np.full(n, 0.2)
     if method == "equal_top3_cash":
@@ -1509,6 +2069,12 @@ def _portfolio_weights(selected: pd.DataFrame, method: str) -> np.ndarray:
         shifted = (scores - np.nanmax(scores)) / temp
         weights = np.exp(np.clip(shifted, -20, 20))
         return weights / (weights.sum() + EPS)
+
+    if method == "capped_softmax_top5":
+        temp = resolve_portfolio_softmax_temperature(scores)
+        shifted = (scores - np.nanmax(scores)) / temp
+        weights = np.exp(np.clip(shifted, -20, 20))
+        return _cap_and_normalize_weights(weights, PORTFOLIO_MAX_WEIGHT)
 
     if method == "linear_positive_top5":
         shifted = scores - np.nanmin(scores)
@@ -1650,7 +2216,11 @@ def run_walk_forward(
         bundle = fit_model_bundle(train_df, feature_cols, args.backend, args.seed + fold_idx, args.max_iter)
         pred_df = add_model_predictions(bundle, val_df)
 
-        for blend_name, blend in BLEND_CONFIGS.items():
+        enabled_blends = PIPELINE_CONFIG.get("enabled_blends", list(BLEND_CONFIGS))
+        for blend_name in enabled_blends:
+            if blend_name not in BLEND_CONFIGS:
+                raise ValueError(f"unknown enabled blend: {blend_name}")
+            blend = BLEND_CONFIGS[blend_name]
             scored = add_blend_score(pred_df, blend)
             candidate_size = 0 if args.stage1_source == "none" else args.candidate_size
             scored = apply_candidate_pool(scored, candidate_size)
@@ -1815,6 +2385,51 @@ def save_result_csv(final_scored: pd.DataFrame, method: str, output_path: Path) 
     return result
 
 
+def write_prediction_report(
+    result_df: pd.DataFrame,
+    final_scored: pd.DataFrame,
+    latest_date: pd.Timestamp,
+    data_path: str | Path,
+    report_path: str | Path,
+) -> pd.DataFrame:
+    selected_cols = [
+        STOCK_COL, "score", STAGE1_SCORE_COL, "pred_rank", "pred_pos", "pred_gate",
+        "pred_reg", "volatility_20", "close_ret_5", "close_ret_20",
+    ]
+    selected_cols = [col for col in selected_cols if col in final_scored.columns]
+    details = final_scored.sort_values("score", ascending=False).drop_duplicates(STOCK_COL)[selected_cols]
+    report = result_df.copy()
+    report["stock_id"] = normalize_stock_code(report["stock_id"])
+    report["weight"] = pd.to_numeric(report["weight"], errors="coerce")
+    report = report.merge(details, left_on="stock_id", right_on=STOCK_COL, how="left").drop(
+        columns=[STOCK_COL], errors="ignore"
+    )
+
+    stock_list_path = Path(data_path) / "hs300_stock_list.csv"
+    if stock_list_path.exists():
+        stock_list = pd.read_csv(stock_list_path, dtype=str)
+        code_col = _pick_column(stock_list, ["纯代码", "symbol", "con_code", "ts_code", "code", STOCK_COL])
+        name_col = _pick_column(stock_list, ["code_name", "name", "股票名称"])
+        if code_col is not None and name_col is not None:
+            names = pd.DataFrame(
+                {
+                    "stock_id": normalize_stock_code(stock_list[code_col]),
+                    "stock_name": stock_list[name_col].fillna(""),
+                }
+            ).drop_duplicates("stock_id", keep="last")
+            report = report.merge(names, on="stock_id", how="left")
+
+    as_of = pd.Timestamp(latest_date).normalize()
+    report.insert(0, "as_of_date", as_of.strftime("%Y-%m-%d"))
+    report.insert(1, "forecast_start", (as_of + pd.offsets.BDay(1)).strftime("%Y-%m-%d"))
+    report.insert(2, "forecast_end", (as_of + pd.offsets.BDay(5)).strftime("%Y-%m-%d"))
+    report.insert(3, "selection_rank", np.arange(1, len(report) + 1))
+    destination = Path(report_path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    report.to_csv(destination, index=False, encoding="utf-8-sig")
+    return report
+
+
 def selected_config_path(model_dir: Path) -> Path:
     return model_dir / "selected_config.json"
 
@@ -1842,6 +2457,7 @@ def save_selected_config(
         "per_stock_trees": not bool(args.disable_per_stock_trees),
         "per_stock_min_samples": int(args.per_stock_min_samples),
         "per_stock_max_models": int(args.per_stock_max_models),
+        "stage2_model_heads": sorted(STAGE2_MODEL_HEADS),
     }
     selected_config_path(model_dir).write_text(
         json.dumps(payload, indent=2, ensure_ascii=False),
@@ -1903,7 +2519,10 @@ def write_latest_result(
     final_scored = apply_candidate_pool(final_scored, candidate_size)
     final_scored = apply_blacklist(final_scored, blacklist_rules).sort_values("score", ascending=False)
     final_scored.to_csv(logs_dir / "latest_scores.csv", index=False, encoding="utf-8")
-    return save_result_csv(final_scored, method, output_path)
+    result = save_result_csv(final_scored, method, output_path)
+    report_path = getattr(args, "prediction_report_path", "./output/next_week_prediction.csv")
+    write_prediction_report(result, final_scored, latest_date, args.data_path, report_path)
+    return result
 
 
 def write_experiment_docs(
@@ -1917,6 +2536,8 @@ def write_experiment_docs(
 ) -> None:
     best = summary.iloc[0].to_dict()
     top_rows = summary.head(10)
+    candidate_size = int(best.get("candidate_size", 0))
+    candidate_description = "no hard filter" if candidate_size <= 0 else f"top{candidate_size}"
     lines = [
         "# Improved Experiments",
         "",
@@ -1924,7 +2545,7 @@ def write_experiment_docs(
         "",
         "- Original project: Transformer cross-sectional ranker, 60-day sequence, 158+39 TA/alpha features.",
         "- Label target: T+1 open to T+5 open return.",
-        "- Submission logic: Stage1 candidate filtering, configurable lean second-stage trees, optional per-stock tree override, dynamic risk-aware weighting.",
+        "- New structure: lightweight regime-gated factor attention plus pairwise rank and drawdown-risk heads.",
     ]
     if baseline_score is not None:
         lines.append(f"- Existing output/result.csv self score on local test.csv: {baseline_score:.8f}.")
@@ -1935,7 +2556,7 @@ def write_experiment_docs(
             "",
             f"- Selection metric: {selection_metric}",
             f"- Experiment: {best['experiment_name']}",
-            f"- Stage1/candidate pool: {best.get('stage1_source', 'unknown')} top{best.get('candidate_size', 'unknown')}",
+            f"- Stage1/candidate pool: {best.get('stage1_source', 'unknown')}, {candidate_description}",
             f"- Mean portfolio return: {best['portfolio_return']:.8f}",
             f"- Return std / worst window / win rate: {best['portfolio_return_std']:.8f} / "
             f"{best['worst_window_score']:.8f} / {best['win_rate']:.4f}",
@@ -1977,6 +2598,8 @@ def write_experiment_docs(
             "- Backend, Stage1 source, candidate pool, portfolio methods, and feature mode are fixed in `code/src/config.py`.",
             f"- Current second-stage feature mode: `{SECOND_STAGE_FEATURE_MODE}`.",
             f"- Current pipeline softmax portfolio temperature: `{PORTFOLIO_SOFTMAX_TEMPERATURE}`.",
+            f"- Current Stage2 model heads: `{sorted(STAGE2_MODEL_HEADS)}`.",
+            "- All downloaded historical rows remain in train; supervised labels are naturally unavailable only for the latest five rows per stock.",
         ]
     )
     path.write_text("\n".join(lines), encoding="utf-8")
@@ -1995,7 +2618,7 @@ def read_baseline_self_score() -> float | None:
     return None
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv=None) -> argparse.Namespace:
     defaults = {
         "data_path": "./data",
         "provider": "baostock",
@@ -2003,6 +2626,7 @@ def parse_args() -> argparse.Namespace:
         "logs_dir": "./logs",
         "model_dir": "./model/improved_tabular",
         "experiments_path": "./experiments.md",
+        "prediction_report_path": "./output/next_week_prediction.csv",
         "backend": "xgboost",
         "predict_only": False,
         "auto_train_if_missing": False,
@@ -2035,10 +2659,20 @@ def parse_args() -> argparse.Namespace:
     defaults["disable_per_stock_trees"] = not bool(defaults.pop("enable_per_stock_trees", False))
     defaults.pop("portfolio_methods", None)
     defaults.pop("second_stage_feature_mode", None)
-    return argparse.Namespace(**defaults)
+    parser = argparse.ArgumentParser(description="Two-stage training and prediction; config.py supplies defaults.")
+    parser.set_defaults(**defaults)
+    parser.add_argument("--predict-only", action=argparse.BooleanOptionalAction,
+                        default=defaults["predict_only"])
+    parser.add_argument("--auto-train-if-missing", action=argparse.BooleanOptionalAction,
+                        default=defaults["auto_train_if_missing"])
+    for name in ("data_path", "output_path", "logs_dir", "model_dir", "experiments_path",
+                 "prediction_report_path", "provider", "backend"):
+        parser.add_argument("--" + name.replace("_", "-"), default=defaults[name])
+    return parser.parse_args(argv)
 
 
 def main() -> None:
+    started_at = time.perf_counter()
     args = parse_args()
     if args.backend == "sklearn":
         args.backend = "sklearn"
@@ -2086,6 +2720,7 @@ def main() -> None:
         )
         print(f"Saved result to {output_path}")
         print(result_df.to_string(index=False))
+        print(f"Pipeline elapsed seconds: {time.perf_counter() - started_at:.1f}")
         return
 
     full_df, feature_cols = build_feature_frame(raw_df, provider, args)
@@ -2162,6 +2797,7 @@ def main() -> None:
     print(result_df.to_string(index=False))
     print(f"Experiment log: {log_path}")
     print(f"Experiment summary: {summary_path}")
+    print(f"Pipeline elapsed seconds: {time.perf_counter() - started_at:.1f}")
 
 
 if __name__ == "__main__":

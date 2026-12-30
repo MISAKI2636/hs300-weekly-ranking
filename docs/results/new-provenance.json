@@ -1,0 +1,13 @@
+{
+  "source": "New (read-only)",
+  "source_head": "ec774bd931ad9e864a81385cefe91ca1ebfbc37d",
+  "source_has_uncommitted_changes": true,
+  "inputs": {
+    "回测记录.txt": "5ce7701ef429de67c9e583eab33c2e8b211092fcf20a3e51f8a050ccf5e95a6c",
+    "logs/improved_rank_attention/experiment_summary.csv": "d15a18624a644abf6e617f51d77631543c00d0245d1082550b536e3a556b5c46"
+  },
+  "extract": "回测记录.txt lines 1-35; scores retain original precision",
+  "new_code_and_environment_files": 19,
+  "old_paths_accounted_for": 59,
+  "score_status": "0.15065719531615607 is a recorded historical default local score; competition final score not confirmed"
+}
