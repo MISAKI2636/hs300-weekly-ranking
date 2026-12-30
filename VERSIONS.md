@@ -13,7 +13,7 @@
 
 [外部历史回测](historical_backtest_external.py) 仍按原目录调用 `data/split_train_test.py`。需要回放时，把对应的切分文件放回这个位置。[逐段回测](run_backtest.py) 会写入配置和预测结果，使用原比赛的 [score_self.py](test/score_self.py) 计分。各版本中相同的官方评测工具统一存放在根目录的 [test](test)。
 
-## 怎样查看某一版
+## 版本还原与入口
 
 - [最终版](#final) 的模型入口仍在 `code/src`。先读配置和训练，再看预测与二阶段。
 - 对照早期版本时，在独立目录中按左列还原文件名和相对路径。工程中多处使用 `from model import ...`，直接混用不同版本的同名模块会选错模型。
@@ -115,7 +115,7 @@
 
 <a id="code2"></a>
 
-## 后期三个目录共用的 code2
+## 共享的 code2 脚本
 
 | 原路径 | 当前文件 |
 |---|---|

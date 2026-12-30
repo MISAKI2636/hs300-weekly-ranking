@@ -1,12 +1,14 @@
-# 辅助数据脚本（历史）
+# 行情与特征处理脚本
 
-本目录归档了比赛过程中使用的**数据获取、格式转换、切分与特征补充**脚本。
-这些脚本都是可直接运行的独立入口（非被导入模块），按文件名前缀分组：
+[项目首页](../../../README.md) · [输入字段](../../../data/README.md) · [版本与文件对照](../../../VERSIONS.md)
 
-- `get_stock_data*.py` / `ifin_data.py` —— 从 tushare / akshare / baostock 等源获取行情
-- `split_train_test*.py` —— 按日期切分训练 / 测试集
-- `change_format*.py` / `format_hk_data.py` / `merge_hk_data*.py` / `merge_northbound*.py` —— 港股、北向等数据格式转换与合并
-- `add_sentiment_features*.py` —— 补充情绪等外部特征
+本目录收录不同实验版本的数据获取、格式转换和日期切分脚本。主流程位于 [code/src](..)，各实验对应的脚本可按[版本索引](../../../VERSIONS.md)查找。
 
-各脚本与实验版本的对应关系见根目录 [VERSIONS.md](../../VERSIONS.md)。
-主流程（Transformer 训练 + XGBoost 二次排序）位于 `code/src/` 顶层。
+| 任务 | 脚本 |
+|---|---|
+| 获取行情 | `get_stock_data*.py`、`ifin_data.py`，涉及 Tushare、AkShare、Baostock 等数据源 |
+| 切分训练集和测试集 | [split_train_test.py](split_train_test.py) 及各历史版本 |
+| 转换和合并外部数据 | `change_format*.py`、`format_hk_data.py`、`merge_hk_data*.py`、`merge_northbound*.py` |
+| 补充情绪特征 | `add_sentiment_features*.py` |
+
+各版本使用的字段、日期范围和相对路径有差异。运行前应核对输入和输出位置，使用有权访问的数据源。
