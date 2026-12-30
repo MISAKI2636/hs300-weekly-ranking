@@ -83,4 +83,4 @@ python test/score_self.py
 
 ## 与工程仓库的关系
 
-本仓库是整合后的主仓库。原 [Quantitative-Stock-Forecasting-hs300](https://github.com/MISAKI2636/Quantitative-Stock-Forecasting-hs300) 的工程材料已按[MIGRATION.md](MIGRATION.md) 迁入，旧仓保留历史；最终代码来自本地 已提供的本地开发快照。两仓共用文件的对照与版本索引见 [VERSIONS.md](VERSIONS.md)。
+本仓库是整合后的主仓库，承接原 [Quantitative-Stock-Forecasting-hs300](https://github.com/MISAKI2636/Quantitative-Stock-Forecasting-hs300) 的工程材料，旧仓保留历史。版本索引见 [VERSIONS.md](VERSIONS.md)。

@@ -56,12 +56,10 @@ python docs/results/plot_rank_attention.py --out docs/figures/rank-attention.png
 
 [制图脚本](plot_hs300_ranks.py)用原始得分重算排名，并与表中存档排名比对；[逐配置明细](weekly-ranks.tsv)已脱敏，不含本机路径、报错堆栈和 CSV 股票明细，支持离线重画。
 
-## 三、来源与迁移
+## 三、数据来源
 
-本页数据来自最终项目目录 已提供的本地开发快照（基于 `ec774bd931ad9e864a81385cefe91ca1ebfbc37d`，含后续未提交改动）：
+本页数据来源：
 
 - Stage2 十折结果：`logs/improved_rank_attention/experiment_summary.csv`，字段完整精度存于 [stage2-summary.tsv](stage2-summary.tsv)，对应自动报告 [experiments_rank_attention.md](experiments_rank_attention.md)。
 - tune_stage2 结果：`experiments_tune_stage2.md`。
-- 跨周排名：`回测记录_8_12.txt`、`回测记录_15_19.txt`，与工程仓 [Quantitative-Stock-Forecasting-hs300](https://github.com/MISAKI2636/Quantitative-Stock-Forecasting-hs300) 提交 `49acfd52792f4465827d1ef3f68b5dbeb72aea4a` 内容一致（脱敏后为 [weekly-ranks.tsv](weekly-ranks.tsv)）。
-
-迁移与验证方法见仓库根目录的 [MIGRATION.md](../../MIGRATION.md)。
+- 跨周排名：`回测记录_8_12.txt`、`回测记录_15_19.txt`，与工程仓 [Quantitative-Stock-Forecasting-hs300](https://github.com/MISAKI2636/Quantitative-Stock-Forecasting-hs300) 的历史日志内容一致（脱敏后为 [weekly-ranks.tsv](weekly-ranks.tsv)）。

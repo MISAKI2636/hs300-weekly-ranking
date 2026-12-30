@@ -2,9 +2,9 @@
 
 **从时序建模到周度组合，把模型、训练、推理、评分与实验记录统一在一个项目中。** 当前实现采用 New 开发版：60 日时序窗口、K 线与因子注意力、200 只候选和四头 XGBoost 重排。
 
-本仓承接原 `Quantitative-Stock-Forecasting-hs300` 的工程入口与历史实现，是 HS300 的统一维护入口。[双仓文件对照](MIGRATION.md) · [New 源文件核对](docs/new-source-files.tsv)
+本仓承接原 `Quantitative-Stock-Forecasting-hs300` 的工程入口与历史实现，是 HS300 的统一维护入口。
 
-**个人工作**　我在 2026 年 THU 大数据挑战赛中设计并比较了 GRU、Transformer、树模型和两阶段排序方案，也尝试用 [Chronos-T5](code/src/chronos/train.py) 做零样本预测。编码使用了 Codex 辅助。团队最终提交采用队友调参的版本。
+**个人工作**　我在 2026 年 THU 大数据挑战赛中设计并比较了 GRU、Transformer、树模型和两阶段排序方案，也尝试用 [Chronos-T5](code/src/chronos/train.py) 做零样本预测。团队最终提交采用队友调参的版本。
 
 [New 结果与得分](docs/results/new-results.md) · [模型实现](code/src/model.py) · [训练和推理](GUIDE.md) · [评分器](test/score_self.py) · [完整版本索引](VERSIONS.md)
 
@@ -57,7 +57,7 @@
 | [docs/results](docs/results/walk-forward.md) · [validation/records](validation/records) | 滚动验证、跨周排名与原始选模分数 |
 | [docs/method.md](docs/method.md) · [GUIDE.md](GUIDE.md) | 时间切分、前向验证与运行步骤 |
 
-[GRU、LSTM 与 PatchTST](code/src/gru_lstm_patchtst) · [GRU 与树模型](code/src/gru_xgboost_rank/train_rank.py) · [LSTM 与树模型](code/src/lstm_xgboost/train_lstm_pipeline.py) · [赛方基线](code/src/baseline) · [完整版本索引](VERSIONS.md) · [迁移清单](MIGRATION.md)
+[GRU、LSTM 与 PatchTST](code/src/gru_lstm_patchtst) · [GRU 与树模型](code/src/gru_xgboost_rank/train_rank.py) · [LSTM 与树模型](code/src/lstm_xgboost/train_lstm_pipeline.py) · [赛方基线](code/src/baseline) · [完整版本索引](VERSIONS.md)
 
 ## 技术栈
 

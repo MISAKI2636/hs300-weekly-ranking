@@ -2,7 +2,7 @@
 
 第一列是原工程路径，第二列链接到归并后的文件。同一链接可被多个版本共用。统一换行后相同的文件只存一份。临时配置修改脚本、本地批处理、自动备份及执行产物未纳入。
 
-最终版 `code/src/` 反映本地最终项目目录 已提供的本地开发快照（含未提交改动）的最新状态：Stage1 Transformer 候选池 `candidate_size=200`，Stage2 为四头 XGBoost（排序、回撤门、位置、回归）与市场状态门控因子注意力，十折 walk-forward 按 `portfolio_return` 选型。
+最终版 `code/src/` 反映当前实现的最新状态：Stage1 Transformer 候选池 `candidate_size=200`，Stage2 为四头 XGBoost（排序、回撤门、位置、回归）与市场状态门控因子注意力，十折 walk-forward 按 `portfolio_return` 选型。
 
 ## 跨版本共用的模块
 
@@ -19,7 +19,7 @@
 
 - [最终版](#final) 的模型入口仍在 `code/src`。先读配置和训练，再看预测与二阶段。
 - 对照早期版本时，在独立目录中按左列还原文件名和相对路径。工程中多处使用 `from model import ...`，直接混用不同版本的同名模块会选错模型。
-- `New`、`New - 副本` 和旧仓库快照共用同一套 [code2](#code2) 文件。旧仓快照与主仓基线的四份核心文件仅换行不同；当前默认入口已包含后续模型改动，历史代码应从来源提交还原，不能混用当前模型。
+- `New`、`New - 副本` 和旧仓库快照共用同一套 [code2](#code2) 文件。旧仓快照与主仓早期版本的四份核心文件仅换行不同；当前默认入口已包含后续模型改动，历史代码应从对应历史版本还原，不能混用当前模型。
 - 早期 `train-Lstm.py` 使用 `from model import StockLSTM`，需配套查看 `model-Lstm.py`。Chronos 的 `predict.py` 沿用官方脚本，实际 Chronos 推理写在 `train.py`。原来没有独立入口的版本未补写新入口。
 
 [New - 副本](#final) · [New](#version-9) · [Quantitative-Stock-Forecasting-hs300-master](#version-11) · [后期三个目录共用的 code2](#code2) · [THU-BDC2026-main](#version-12) · [Chronos](#version-0) · [GRU网络](#version-7) · [GRU+Lstm代码副本](#version-2) · [GRU+XGBoost](#version-3) · [GRU+XGBoost - Claude修改](#version-4) · [GRU+Xgboost(升维）](#version-5) · [GRU+Xgboost(升维） - 副本](#version-6) · [Lstm+Xgboost](#version-8) · [官方目录中的同名嵌套副本](#version-14)
